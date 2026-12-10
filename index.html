@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="ca" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MyWardrobe — El teu armari virtual amb IA</title>
+  <meta name="description" content="Organitza la teva roba amb fotos netes tipus catàleg i crea outfits intel·ligents amb ChatGPT Plus, OpenAI, Gemini o en mode local." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/styles.css" />
+  <script src="js/constants.js" defer></script>
+  <script src="js/storage.js" defer></script>
+  <script src="js/imageStudio.js" defer></script>
+  <script src="js/aiService.js" defer></script>
+  <script src="js/outfitEngine.js" defer></script>
+  <script src="js/sampleData.js" defer></script>
+  <script src="js/app.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <div class="brand-group">
+        <a href="#wardrobe" class="brand" id="brand-home">
+          <span class="brand-mark" aria-hidden="true">M</span>
+          <span class="brand-name">MyWardrobe</span>
+        </a>
+        <span id="storage-pill" class="status-pill" title="Estat d'emmagatzematge">Local · data/</span>
+      </div>
+
+      <nav class="main-nav" aria-label="Navegació principal">
+        <button type="button" class="nav-tab is-active" data-view="wardrobe">Armari</button>
+        <button type="button" class="nav-tab" data-view="stylist">Estilista IA</button>
+        <button type="button" class="nav-tab" data-view="lookbook">Lookbook</button>
+        <button type="button" class="nav-tab" data-view="settings">Configuració</button>
+      </nav>
+
+      <div class="header-actions">
+        <button type="button" id="btn-theme-toggle" class="icon-btn" aria-label="Canviar tema clar o fosc" title="Canviar tema">
+          <span id="theme-icon">☾</span>
+        </button>
+        <button type="button" id="btn-open-add" class="btn btn-primary">
+          <span>+</span> Afegir peça
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="main-container">
+    <!-- VIEW 1: ARMARI -->
+    <section id="view-wardrobe" class="view is-active">
+      <div class="editorial-bar">
+        <div class="editorial-title-block">
+          <p class="eyebrow">Col·lecció personal</p>
+          <h1>El teu armari digital</h1>
+        </div>
+        <div class="stats-strip">
+          <div class="stat-card">
+            <span class="stat-value" id="stat-total-items">0</span>
+            <span class="stat-label">Peces</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-value" id="stat-categories">0</span>
+            <span class="stat-label">Categories</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-value" id="stat-total-looks">0</span>
+            <span class="stat-label">Looks</span>
+          </div>
+          <button type="button" id="active-ai-badge" class="ai-mode-pill" title="Canviar mode d'IA">
+            <span class="dot"></span>
+            <span id="active-ai-label">Mode ChatGPT Plus</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="toolbar">
+        <div class="search-wrap">
+          <span class="search-icon" aria-hidden="true">⌕</span>
+          <input type="search" id="search-input" placeholder="Cercar per nom, marca, color, estil..." />
+        </div>
+        <div class="toolbar-selects">
+          <select id="filter-season" aria-label="Filtrar per temporada">
+            <option value="all">Totes les temporades</option>
+            <option value="primavera">Primavera</option>
+            <option value="estiu">Estiu</option>
+            <option value="tardor">Tardor</option>
+            <option value="hivern">Hivern</option>
+          </select>
+          <button type="button" id="filter-favorites" class="btn btn-outline btn-sm" aria-pressed="false">
+            ♡ Preferides
+          </button>
+          <select id="sort-select" aria-label="Ordenar peces">
+            <option value="recent">Més recents</option>
+            <option value="worn">Més portades</option>
+            <option value="name">Nom A–Z</option>
+            <option value="color">Per color</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="category-pills" id="category-pills" role="tablist" aria-label="Categories">
+        <button type="button" class="pill is-active" data-category="all">Tot</button>
+        <button type="button" class="pill" data-category="top">Parts de dalt</button>
+        <button type="button" class="pill" data-category="bottom">Parts de baix</button>
+        <button type="button" class="pill" data-category="outerwear">Abrics i jaquetes</button>
+        <button type="button" class="pill" data-category="shoes">Calçat</button>
+        <button type="button" class="pill" data-category="dress">Vestits i conjunts</button>
+        <button type="button" class="pill" data-category="accessory">Accessoris</button>
+      </div>
+
+      <div id="wardrobe-grid" class="wardrobe-grid"></div>
+
+      <div id="wardrobe-empty" class="empty-state is-hidden">
+        <div class="empty-illustration" aria-hidden="true">🧥</div>
+        <h2>Encara tens l'armari buit</h2>
+        <p>Puja la foto de la teva primera peça (fins i tot diverses de cop), treu-ne el fons en segons i deixa que la IA la catalogui.</p>
+        <div class="empty-actions">
+          <button type="button" id="btn-empty-upload" class="btn btn-primary">Pujar primera foto</button>
+          <button type="button" id="btn-empty-sample" class="btn btn-outline">Carregar armari d'exemple (6 peces)</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 2: ESTILISTA IA -->
+    <section id="view-stylist" class="view">
+      <div class="editorial-bar">
+        <div class="editorial-title-block">
+          <p class="eyebrow">Què em poso avui?</p>
+          <h1>Estilista IA del teu armari</h1>
+        </div>
+      </div>
+
+      <div class="stylist-layout">
+        <aside class="stylist-controls card">
+          <div class="control-group">
+            <label class="control-label">Ocasió</label>
+            <div class="pill-group" id="stylist-occasion-pills"></div>
+          </div>
+
+          <div class="control-group">
+            <label class="control-label">Clima i temperatura</label>
+            <div class="pill-group" id="stylist-weather-pills"></div>
+          </div>
+
+          <div class="control-group">
+            <label class="control-label">Estil o ambient</label>
+            <div class="pill-group" id="stylist-style-pills"></div>
+          </div>
+
+          <div class="control-group">
+            <label class="control-label" for="stylist-hero-select">Peça protagonista (opcional)</label>
+            <div id="hero-piece-preview" class="hero-piece-chip is-hidden">
+              <img id="hero-piece-img" src="" alt="" />
+              <div class="hero-piece-info">
+                <span class="hero-piece-tag">Protagonista</span>
+                <strong id="hero-piece-name"></strong>
+              </div>
+              <button type="button" id="btn-clear-hero" class="icon-btn-sm" title="Treure peça protagonista">✕</button>
+            </div>
+            <select id="stylist-hero-select">
+              <option value="">Cap — tria lliurement de tot l'armari</option>
+            </select>
+          </div>
+
+          <div class="control-group">
+            <label class="control-label" for="stylist-notes">Indicacions extres (opcional)</label>
+            <textarea id="stylist-notes" rows="2" placeholder="Ex: vull anar còmode però arreglat, sense colors cridaners..."></textarea>
+          </div>
+
+          <div id="stylist-direct-actions" class="stylist-actions">
+            <button type="button" id="btn-generate-outfits" class="btn btn-primary btn-full">
+              ✨ Generar outfits
+            </button>
+          </div>
+
+          <!-- ChatGPT Plus 2-step bridge for Outfits -->
+          <div id="stylist-chatgpt-bridge" class="bridge-box is-hidden">
+            <div class="bridge-header">
+              <strong>Assistent ChatGPT Plus (0 € extra)</strong>
+              <span>Sense API key: copia el teu armari i enganxa la resposta de ChatGPT.</span>
+            </div>
+            <div class="bridge-step-row">
+              <button type="button" id="btn-copy-outfit-prompt" class="btn btn-primary btn-sm">
+                1. Copiar armari i prompt per a ChatGPT
+              </button>
+              <a href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-sm">
+                Obrir ChatGPT ↗
+              </a>
+            </div>
+            <textarea id="stylist-chatgpt-json" rows="4" placeholder="2. Enganxa aquí el JSON que t'ha respost ChatGPT..."></textarea>
+            <div class="bridge-step-row">
+              <button type="button" id="btn-parse-outfit-json" class="btn btn-primary btn-sm">
+                2. Mostrar outfits visuals
+              </button>
+              <button type="button" id="btn-local-outfit-fallback" class="btn btn-ghost btn-sm">
+                Provar ara amb motor local
+              </button>
+            </div>
+          </div>
+        </aside>
+
+        <div class="stylist-results-wrap">
+          <div id="stylist-status" class="stylist-status is-hidden"></div>
+          <div id="stylist-results" class="stylist-results">
+            <div class="empty-state compact">
+              <div class="empty-illustration" aria-hidden="true">✨</div>
+              <h2>Llest per combinar</h2>
+              <p>Tria l'ocasió, el clima i l'estil a l'esquerra i genera fins a 3 propostes completes amb les peces del teu armari.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 3: LOOKBOOK -->
+    <section id="view-lookbook" class="view">
+      <div class="editorial-bar">
+        <div class="editorial-title-block">
+          <p class="eyebrow">Combinacions desades</p>
+          <h1>El teu Lookbook</h1>
+        </div>
+      </div>
+
+      <div id="lookbook-grid" class="lookbook-grid"></div>
+
+      <div id="lookbook-empty" class="empty-state is-hidden">
+        <div class="empty-illustration" aria-hidden="true">📖</div>
+        <h2>Encara no tens cap look desat</h2>
+        <p>Ves a l'Estilista IA, genera combinacions amb la teva roba i desa les que més t'agradin al Lookbook.</p>
+        <button type="button" id="btn-goto-stylist" class="btn btn-primary">Anar a l'Estilista IA</button>
+      </div>
+    </section>
+
+    <!-- VIEW 4: CONFIGURACIÓ -->
+    <section id="view-settings" class="view">
+      <div class="editorial-bar">
+        <div class="editorial-title-block">
+          <p class="eyebrow">Preferències i dades</p>
+          <h1>Configuració de MyWardrobe</h1>
+        </div>
+      </div>
+
+      <div class="settings-grid">
+        <div class="card settings-card full-span">
+          <div class="info-banner">
+            <strong>Tens ChatGPT Plus? Com funciona amb la web?</strong>
+            <p>La subscripció de <em>ChatGPT Plus</em> (20 €/mes a chatgpt.com) no inclou crèdits per a l'API d'OpenAI, que es factura a part. Per això MyWardrobe t'ofereix dues rutes: el <strong>Mode ChatGPT Plus (0 € extra)</strong> amb botons d'1 clic per copiar/enganxar directament amb el teu ChatGPT Plus, o connexió automàtica via <strong>API d'OpenAI / Gemini</strong>.</p>
+          </div>
+
+          <h2 class="section-heading">Mode d'Intel·ligència Artificial</h2>
+          <div class="ai-modes-grid" id="ai-modes-grid">
+            <label class="mode-card">
+              <input type="radio" name="aiMode" value="chatgpt-plus" />
+              <div class="mode-card-body">
+                <div class="mode-card-top">
+                  <strong>Mode ChatGPT Plus</strong>
+                  <span class="badge badge-sage">0 € extra · Recomanat</span>
+                </div>
+                <p>Envia fotos o el teu armari a ChatGPT Plus en 1 clic i enganxa el JSON perquè la web ho dibuixi automàticament.</p>
+              </div>
+            </label>
+
+            <label class="mode-card">
+              <input type="radio" name="aiMode" value="openai" />
+              <div class="mode-card-body">
+                <div class="mode-card-top">
+                  <strong>OpenAI API (GPT-4o)</strong>
+                  <span class="badge">100% automàtic</span>
+                </div>
+                <p>Anàlisi de fotos, catalogació i generació d'outfits directament dins la web amb la teva clau API.</p>
+              </div>
+            </label>
+
+            <label class="mode-card">
+              <input type="radio" name="aiMode" value="gemini" />
+              <div class="mode-card-body">
+                <div class="mode-card-top">
+                  <strong>Gemini API (Google AI)</strong>
+                  <span class="badge">Automàtic · Tier gratuït</span>
+                </div>
+                <p>Anàlisi visual molt ràpida i gratuïta fins al límit diari amb una clau de Google AI Studio.</p>
+              </div>
+            </label>
+
+            <label class="mode-card">
+              <input type="radio" name="aiMode" value="local" />
+              <div class="mode-card-body">
+                <div class="mode-card-top">
+                  <strong>Mode Local intel·ligent</strong>
+                  <span class="badge">Sense internet</span>
+                </div>
+                <p>Detecció de colors sobre el llenç i motor propi d'harmonia cromàtica i capes sense cap servei extern.</p>
+              </div>
+            </label>
+          </div>
+        </div>
+
+        <div class="card settings-card" id="settings-openai-card">
+          <h3 class="section-heading">Credencials OpenAI API</h3>
+          <div class="form-field">
+            <label for="input-openai-key">OpenAI API Key</label>
+            <input type="password" id="input-openai-key" placeholder="sk-... (o configura-ho al fitxer .env)" autocomplete="off" />
+            <small id="env-openai-hint" class="field-hint"></small>
+          </div>
+          <div class="form-field">
+            <label for="input-openai-model">Model OpenAI</label>
+            <select id="input-openai-model">
+              <option value="gpt-4o-mini">gpt-4o-mini (ràpid i econòmic)</option>
+              <option value="gpt-4o">gpt-4o (màxima precisió)</option>
+            </select>
+          </div>
+          <div class="settings-card-actions">
+            <button type="button" id="btn-test-openai" class="btn btn-outline btn-sm">Provar connexió OpenAI</button>
+            <span id="test-openai-result" class="test-status"></span>
+          </div>
+        </div>
+
+        <div class="card settings-card" id="settings-gemini-card">
+          <h3 class="section-heading">Credencials Gemini API</h3>
+          <div class="form-field">
+            <label for="input-gemini-key">Gemini API Key</label>
+            <input type="password" id="input-gemini-key" placeholder="AIza... (o configura-ho al fitxer .env)" autocomplete="off" />
+            <small id="env-gemini-hint" class="field-hint"></small>
+          </div>
+          <div class="form-field">
+            <label for="input-gemini-model">Model Gemini</label>
+            <select id="input-gemini-model">
+              <option value="gemini-2.5-flash">gemini-2.5-flash (recomanat)</option>
+              <option value="gemini-2.5-pro">gemini-2.5-pro</option>
+            </select>
+          </div>
+          <div class="settings-card-actions">
+            <button type="button" id="btn-test-gemini" class="btn btn-outline btn-sm">Provar connexió Gemini</button>
+            <span id="test-gemini-result" class="test-status"></span>
+          </div>
+        </div>
+
+        <div class="card settings-card full-span">
+          <h3 class="section-heading">Dades i còpies de seguretat</h3>
+          <p class="muted-text" id="settings-storage-desc">Carregant informació d'emmagatzematge...</p>
+          <div class="data-actions-row">
+            <button type="button" id="btn-settings-save" class="btn btn-primary btn-sm">Desar configuració</button>
+            <button type="button" id="btn-load-sample" class="btn btn-outline btn-sm">Carregar armari d'exemple</button>
+            <button type="button" id="btn-export-backup" class="btn btn-outline btn-sm">Exportar còpia (.json)</button>
+            <label class="btn btn-outline btn-sm file-btn">
+              Importar còpia (.json)
+              <input type="file" id="input-import-backup" accept="application/json,.json" hidden />
+            </label>
+            <button type="button" id="btn-clear-wardrobe" class="btn btn-danger btn-sm">Buidar armari</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- MODAL: AFEGIR / EDITAR PEÇA -->
+  <div id="modal-garment" class="modal-backdrop is-hidden" role="dialog" aria-modal="true" aria-labelledby="modal-garment-title">
+    <div class="modal-panel modal-lg">
+      <div class="modal-header">
+        <h2 id="modal-garment-title">Afegir nova peça</h2>
+        <button type="button" class="icon-btn-sm" id="btn-close-garment-modal" aria-label="Tancar modal">✕</button>
+      </div>
+
+      <div class="modal-body garment-editor-grid">
+        <!-- LEFT: Photo & Background Removal Studio -->
+        <div class="studio-column">
+          <div id="upload-dropzone" class="dropzone">
+            <input type="file" id="input-garment-file" accept="image/*" multiple hidden />
+            <div id="dropzone-placeholder" class="dropzone-placeholder">
+              <span class="dropzone-icon" aria-hidden="true">📸</span>
+              <strong>Arrossega fotos aquí o fes clic</strong>
+              <p>Pots pujar una peça o seleccionar-ne diverses de cop per crear una cua ràpida.</p>
+              <button type="button" id="btn-pick-file" class="btn btn-outline btn-sm">Triar imatge(s)</button>
+            </div>
+            <div id="preview-stage" class="preview-stage is-hidden">
+              <img id="garment-preview-img" src="" alt="Previsualització de la peça" />
+              <button type="button" id="btn-change-photo" class="btn-floating-change">Canviar foto</button>
+            </div>
+          </div>
+
+          <div id="batch-queue-bar" class="batch-queue is-hidden">
+            <span id="batch-queue-label">Peça 1 de 1</span>
+            <div class="batch-queue-btns">
+              <button type="button" id="btn-batch-prev" class="btn btn-ghost btn-xs">← Anterior</button>
+              <button type="button" id="btn-batch-next" class="btn btn-ghost btn-xs">Següent →</button>
+            </div>
+          </div>
+
+          <div class="studio-controls">
+            <div class="studio-row-head">
+              <strong>Estudi de fons (Catàleg)</strong>
+              <div class="segmented" id="studio-view-toggle">
+                <button type="button" class="seg-btn is-active" data-mode="cutout">Catàleg</button>
+                <button type="button" class="seg-btn" data-mode="original">Original</button>
+              </div>
+            </div>
+
+            <div class="studio-actions">
+              <button type="button" id="btn-cutout-local" class="btn btn-outline btn-sm">✂️ Retall ràpid local</button>
+              <button type="button" id="btn-cutout-ai" class="btn btn-outline btn-sm">✨ Retall IA avançat</button>
+              <button type="button" id="btn-catalog-openai" class="btn btn-outline btn-sm is-hidden">🪄 Foto catàleg IA (OpenAI)</button>
+            </div>
+
+            <div id="cutout-progress" class="progress-bar-wrap is-hidden">
+              <div class="progress-bar-fill" id="cutout-progress-fill"></div>
+              <span id="cutout-progress-text">Processant retall...</span>
+            </div>
+
+            <div class="studio-fine-controls">
+              <label class="slider-label">
+                <span>Tolerància fons: <strong id="tolerance-val">34</strong></span>
+                <input type="range" id="input-tolerance" min="10" max="80" value="34" />
+              </label>
+
+              <div class="backdrop-swatches">
+                <span>Fons:</span>
+                <button type="button" class="swatch-btn is-active" data-backdrop="#EFECE6" style="background:#EFECE6" title="Pedra càlida"></button>
+                <button type="button" class="swatch-btn" data-backdrop="#FFFFFF" style="background:#FFFFFF" title="Blanc pur"></button>
+                <button type="button" class="swatch-btn swatch-transparent" data-backdrop="transparent" title="Transparent"></button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- RIGHT: AI Analysis & Metadata Form -->
+        <div class="form-column">
+          <div class="ai-assist-bar">
+            <div class="ai-assist-top">
+              <button type="button" id="btn-ai-analyze" class="btn btn-primary btn-sm">✨ Analitzar foto amb IA</button>
+              <button type="button" id="btn-detect-colors" class="btn btn-outline btn-sm">🎨 Detectar colors</button>
+            </div>
+
+            <div id="garment-chatgpt-bridge" class="bridge-box compact is-hidden">
+              <div class="bridge-step-row">
+                <button type="button" id="btn-copy-garment-prompt" class="btn btn-outline btn-xs">1. Copiar prompt ChatGPT</button>
+                <a href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-xs">Obrir ChatGPT ↗</a>
+              </div>
+              <textarea id="garment-chatgpt-json" rows="2" placeholder="2. Enganxa aquí el JSON de ChatGPT (1 peça o llista d'array)..."></textarea>
+              <button type="button" id="btn-apply-garment-json" class="btn btn-primary btn-xs">Aplicar JSON al formulari</button>
+            </div>
+          </div>
+
+          <form id="garment-form" class="garment-form">
+            <div class="form-row-2">
+              <div class="form-field">
+                <label for="field-name">Nom de la peça *</label>
+                <input type="text" id="field-name" required placeholder="Ex: Samarreta blanca cotó" />
+              </div>
+              <div class="form-field">
+                <label for="field-brand">Marca (opcional)</label>
+                <input type="text" id="field-brand" placeholder="Ex: Zara, Uniqlo, Nike..." />
+              </div>
+            </div>
+
+            <div class="form-row-2">
+              <div class="form-field">
+                <label for="field-category">Categoria *</label>
+                <select id="field-category" required>
+                  <option value="top">Parts de dalt</option>
+                  <option value="bottom">Parts de baix</option>
+                  <option value="outerwear">Abrics i jaquetes</option>
+                  <option value="shoes">Calçat</option>
+                  <option value="dress">Vestits i conjunts</option>
+                  <option value="accessory">Accessoris</option>
+                </select>
+              </div>
+              <div class="form-field">
+                <label for="field-subcategory">Tipus concret</label>
+                <input type="text" id="field-subcategory" placeholder="Ex: Samarreta, Texans, Vambes..." />
+              </div>
+            </div>
+
+            <div class="form-field">
+              <label>Colors principals</label>
+              <div id="field-colors-picker" class="color-picker-grid"></div>
+            </div>
+
+            <div class="form-field">
+              <label>Temporades</label>
+              <div id="field-seasons-pills" class="pill-group sm"></div>
+            </div>
+
+            <div class="form-field">
+              <label>Estils</label>
+              <div id="field-styles-pills" class="pill-group sm"></div>
+            </div>
+
+            <div class="form-field">
+              <label>Ocasions</label>
+              <div id="field-occasions-pills" class="pill-group sm"></div>
+            </div>
+
+            <div class="form-row-2">
+              <div class="form-field">
+                <label for="field-warmth">Nivell d'abric: <strong id="warmth-label">3 (Entretems)</strong></label>
+                <input type="range" id="field-warmth" min="1" max="5" value="3" />
+              </div>
+              <div class="form-field">
+                <label for="field-material">Teixit / Material</label>
+                <input type="text" id="field-material" placeholder="Ex: Cotó, Llana, Denim..." />
+              </div>
+            </div>
+
+            <div class="form-field">
+              <label for="field-notes">Notes</label>
+              <input type="text" id="field-notes" placeholder="Ex: Tall ample, ideal per capes..." />
+            </div>
+
+            <div class="modal-footer">
+              <button type="button" id="btn-delete-garment" class="btn btn-danger btn-sm is-hidden">Eliminar</button>
+              <div class="modal-footer-right">
+                <button type="button" id="btn-cancel-garment" class="btn btn-ghost">Cancel·lar</button>
+                <button type="submit" id="btn-save-garment" class="btn btn-primary">Desar peça</button>
+              </div>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: DETALL PEÇA -->
+  <div id="modal-detail" class="modal-backdrop is-hidden" role="dialog" aria-modal="true" aria-labelledby="detail-title">
+    <div class="modal-panel modal-md">
+      <div class="modal-header">
+        <h2 id="detail-title">Detall de la peça</h2>
+        <button type="button" class="icon-btn-sm" id="btn-close-detail-modal" aria-label="Tancar detall">✕</button>
+      </div>
+      <div class="modal-body detail-grid">
+        <div class="detail-photo-frame">
+          <img id="detail-img" src="" alt="" />
+        </div>
+        <div class="detail-info">
+          <div class="detail-badges" id="detail-badges"></div>
+          <h3 id="detail-name"></h3>
+          <p id="detail-meta" class="muted-text"></p>
+          <div id="detail-colors" class="detail-colors"></div>
+          <div id="detail-tags" class="detail-tags"></div>
+          <p id="detail-notes" class="detail-notes"></p>
+          <div class="detail-wear-row">
+            <span id="detail-wear-count">Portada 0 vegades</span>
+            <button type="button" id="btn-detail-wear" class="btn btn-outline btn-xs">+1 Portat avui</button>
+          </div>
+          <div class="detail-actions">
+            <button type="button" id="btn-detail-combine" class="btn btn-primary btn-sm">✨ Crear outfit amb aquesta peça</button>
+            <button type="button" id="btn-detail-edit" class="btn btn-outline btn-sm">Editar</button>
+            <button type="button" id="btn-detail-delete" class="btn btn-danger btn-sm">Eliminar</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+</body>
+</html>

@@ -1,0 +1,400 @@
+(function (MW) {
+  'use strict';
+
+  function parseAIJson(rawText) {
+    if (!rawText || typeof rawText !== 'string') {
+      throw new Error('La resposta està buida.');
+    }
+    let clean = rawText.trim();
+    const fenceMatch = clean.match(/```(?:json)?\s*([\s\S]*?)```/i);
+    if (fenceMatch) {
+      clean = fenceMatch[1].trim();
+    }
+    try {
+      return JSON.parse(clean);
+    } catch {
+      const firstObj = clean.indexOf('{');
+      const firstArr = clean.indexOf('[');
+      let start = -1;
+      let end = -1;
+      if (firstArr !== -1 && (firstObj === -1 || firstArr < firstObj)) {
+        start = firstArr;
+        end = clean.lastIndexOf(']');
+      } else if (firstObj !== -1) {
+        start = firstObj;
+        end = clean.lastIndexOf('}');
+      }
+      if (start !== -1 && end > start) {
+        return JSON.parse(clean.slice(start, end + 1));
+      }
+      throw new Error('No s\'ha trobat un JSON vàlid a la resposta.');
+    }
+  }
+
+  function normalizeCategory(raw) {
+    const val = String(raw || '').toLowerCase().trim();
+    if (MW.CATEGORY_MAP[val]) return val;
+    if (/(samarreta|camisa|jersei|dessuadora|top|polo|brusa|shirt|sweater|hoodie)/.test(val)) return 'top';
+    if (/(pantal|texan|faldilla|bermuda|short|jeans|trouser|skirt)/.test(val)) return 'bottom';
+    if (/(abric|jaqueta|cazadora|gavardina|americana|blazer|coat|jacket)/.test(val)) return 'outerwear';
+    if (/(sabata|vamba|bota|sandàlia|calçat|sabatilla|shoe|sneaker|boot)/.test(val)) return 'shoes';
+    if (/(vestit|conjunt|mono|granota|dress|jumpsuit)/.test(val)) return 'dress';
+    if (/(bossa|gorra|bufanda|cinturó|ulleres|rellotge|accessori|bag|hat|belt)/.test(val)) return 'accessory';
+    return 'top';
+  }
+
+  function normalizeList(rawArr, validIds) {
+    if (!Array.isArray(rawArr)) return [];
+    const out = [];
+    for (const entry of rawArr) {
+      const norm = String(entry || '').toLowerCase().trim().replace(/\s+/g, '-');
+      if (validIds.includes(norm) && !out.includes(norm)) {
+        out.push(norm);
+      } else {
+        // Partial fuzzy match
+        const match = validIds.find(id => norm.includes(id) || id.includes(norm));
+        if (match && !out.includes(match)) out.push(match);
+      }
+    }
+    return out;
+  }
+
+  function normalizeColors(rawColors) {
+    if (!Array.isArray(rawColors)) return [];
+    const paletteNames = MW.COLOR_PALETTE.map(c => c.name);
+    const out = [];
+    for (const c of rawColors) {
+      const s = String(c || '').toLowerCase().trim();
+      const exact = paletteNames.find(p => p.toLowerCase() === s);
+      if (exact && !out.includes(exact)) { out.push(exact); continue; }
+      const partial = paletteNames.find(p => p.toLowerCase().includes(s) || s.includes(p.toLowerCase().split(' ')[0]));
+      if (partial && !out.includes(partial)) out.push(partial);
+    }
+    return out.slice(0, 3);
+  }
+
+  function normalizeGarmentDraft(raw) {
+    const validSeasons = MW.SEASONS.map(s => s.id);
+    const validStyles = MW.STYLES.map(s => s.id);
+    const validOccasions = MW.OCCASIONS.map(s => s.id);
+    const warmthNum = Math.min(5, Math.max(1, Math.round(Number(raw.warmth) || 3)));
+
+    const seasons = normalizeList(raw.seasons, validSeasons);
+    const styles = normalizeList(raw.styles, validStyles);
+    const occasions = normalizeList(raw.occasions, validOccasions);
+
+    return {
+      name: String(raw.name || 'Peça de roba').trim(),
+      category: normalizeCategory(raw.category),
+      subCategory: String(raw.subCategory || '').trim(),
+      brand: String(raw.brand || '').trim(),
+      material: String(raw.material || '').trim(),
+      colors: normalizeColors(raw.colors),
+      seasons: seasons.length ? seasons : ['primavera', 'tardor'],
+      styles: styles.length ? styles : ['casual'],
+      occasions: occasions.length ? occasions : ['dia-a-dia'],
+      warmth: warmthNum,
+      notes: String(raw.notes || '').trim()
+    };
+  }
+
+  function buildGarmentSystemPrompt(isMultiple) {
+    const colorList = MW.COLOR_PALETTE.map(c => c.name).join(', ');
+    const shape = isMultiple
+      ? 'Retorna un ARRAY JSON amb un objecte per a cada foto (en el mateix ordre).'
+      : 'Retorna NOMÉS un objecte JSON vàlid (sense text extra ni comentaris).';
+
+    return [
+      'Ets un estilista i catalogador de moda expert. Analitza la foto de roba i respon en català.',
+      shape,
+      'Camps exactes de cada objecte:',
+      '{',
+      '  "name": "Nom curt i descriptiu en català (ex: Jersei de punt verd oliva)",',
+      '  "category": "top | bottom | outerwear | shoes | dress | accessory",',
+      '  "subCategory": "Tipus concret (ex: Samarreta, Texans, Vambes, Americana)",',
+      '  "colors": ["1 a 3 colors de la llista: ' + colorList + '"],',
+      '  "seasons": ["primavera", "estiu", "tardor", "hivern"],',
+      '  "styles": ["casual", "streetwear", "elegant", "minimal", "comfy", "esportiu"],',
+      '  "occasions": ["dia-a-dia", "feina-uni", "sopar-sortir", "esport", "formal", "cita"],',
+      '  "warmth": 1-5 (1 molt estiu, 3 entretems, 5 molt fred),',
+      '  "material": "Teixit probable (ex: Cotó, Denim, Llana, Pell)",',
+      '  "brand": "Marca visible o cadena buida",',
+      '  "notes": "Breu nota d\'estil o combinació"',
+      '}'
+    ].join('\n');
+  }
+
+  function buildChatGPTGarmentPrompt(count) {
+    return [
+      'Adjunto ' + (count > 1 ? count + ' fotos de roba' : 'la foto d\'una peça de roba') + ' del meu armari.',
+      buildGarmentSystemPrompt(count > 1)
+    ].join('\n\n');
+  }
+
+  function buildOutfitPromptText(items, prefs) {
+    const compactCatalog = items.map(it => ({
+      id: it.id,
+      name: it.name,
+      category: it.category,
+      subCategory: it.subCategory,
+      colors: it.colors,
+      seasons: it.seasons,
+      styles: it.styles,
+      occasions: it.occasions,
+      warmth: it.warmth
+    }));
+
+    const hero = prefs.heroItemId ? items.find(i => i.id === prefs.heroItemId) : null;
+
+    return [
+      'Ets el meu estilista personal. Tria combinacions reals fent servir NOMÉS els "id" d\'aquest armari:',
+      JSON.stringify(compactCatalog),
+      '',
+      'Context per avui:',
+      '- Ocasió: ' + (prefs.occasion || 'dia-a-dia'),
+      '- Clima: ' + (prefs.weather || 'suau'),
+      '- Estil buscat: ' + (prefs.style || 'casual'),
+      hero ? '- Peça protagonista OBLIGATÒRIA a tots els outfits: ' + hero.id + ' (' + hero.name + ')' : '- Peça protagonista: cap preferència',
+      prefs.notes ? '- Indicacions extres: ' + prefs.notes : '',
+      '',
+      'Proposa fins a 3 outfits complets i coherents (combinació de colors i capes adient al clima).',
+      'Respon NOMÉS amb un JSON vàlid amb aquesta estructura en català:',
+      '{',
+      '  "outfits": [',
+      '    {',
+      '      "title": "Títol atractiu del look",',
+      '      "vibe": "2-3 paraules de resum",',
+      '      "itemIds": ["id_1", "id_2", "id_3"],',
+      '      "reasoning": "Per què combina bé en colors, proporcions i clima",',
+      '      "stylingTip": "Consell pràctic per portar-ho millor"',
+      '    }',
+      '  ]',
+      '}'
+    ].filter(Boolean).join('\n');
+  }
+
+  function buildChatGPTOutfitPrompt(items, prefs) {
+    return buildOutfitPromptText(items, prefs);
+  }
+
+  async function callOpenAIChat(payload, settings) {
+    const isLocalServer = MW.storage.getBackendMode() === 'local-files';
+    const headers = { 'Content-Type': 'application/json' };
+
+    if (isLocalServer) {
+      if (settings.openaiKey) headers['X-Api-Key'] = settings.openaiKey;
+      const res = await fetch('/api/ai/openai', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(payload)
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error((json.error && json.error.message) || 'Error amb OpenAI API');
+      return json;
+    }
+
+    if (!settings.openaiKey) {
+      throw new Error('Cal configurar la clau OpenAI API a Configuració.');
+    }
+    headers['Authorization'] = 'Bearer ' + settings.openaiKey;
+    const res = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload)
+    });
+    const json = await res.json();
+    if (!res.ok) throw new Error((json.error && json.error.message) || 'Error amb OpenAI API');
+    return json;
+  }
+
+  async function callGeminiAPI(payload, settings) {
+    const isLocalServer = MW.storage.getBackendMode() === 'local-files';
+    const model = settings.geminiModel || 'gemini-2.5-flash';
+
+    if (isLocalServer) {
+      const headers = { 'Content-Type': 'application/json' };
+      if (settings.geminiKey) headers['X-Api-Key'] = settings.geminiKey;
+      const res = await fetch('/api/ai/gemini', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ model, ...payload })
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error((json.error && json.error.message) || 'Error amb Gemini API');
+      return json;
+    }
+
+    if (!settings.geminiKey) {
+      throw new Error('Cal configurar la clau Gemini API a Configuració.');
+    }
+    const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(settings.geminiKey);
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const json = await res.json();
+    if (!res.ok) throw new Error((json.error && json.error.message) || 'Error amb Gemini API');
+    return json;
+  }
+
+  async function analyzeWithOpenAI(dataUrl, settings) {
+    const prompt = buildGarmentSystemPrompt(false);
+    const data = await callOpenAIChat({
+      model: settings.openaiModel || 'gpt-4o-mini',
+      response_format: { type: 'json_object' },
+      max_tokens: 500,
+      messages: [
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: prompt },
+            { type: 'image_url', image_url: { url: dataUrl, detail: 'low' } }
+          ]
+        }
+      ]
+    }, settings);
+    const content = data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
+    return normalizeGarmentDraft(parseAIJson(content));
+  }
+
+  async function analyzeWithGemini(dataUrl, settings) {
+    const m = dataUrl.match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
+    if (!m) throw new Error('Cal una imatge en format DataURL per analitzar amb Gemini.');
+    const mimeType = m[1];
+    const base64 = m[2];
+    const prompt = buildGarmentSystemPrompt(false);
+
+    const data = await callGeminiAPI({
+      contents: [
+        {
+          parts: [
+            { text: prompt },
+            { inlineData: { mimeType, data: base64 } }
+          ]
+        }
+      ],
+      generationConfig: { responseMimeType: 'application/json' }
+    }, settings);
+
+    const text = data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts && data.candidates[0].content.parts[0] && data.candidates[0].content.parts[0].text;
+    return normalizeGarmentDraft(parseAIJson(text));
+  }
+
+  async function generateOutfitsWithOpenAI(items, prefs, settings) {
+    const prompt = buildOutfitPromptText(items, prefs);
+    const data = await callOpenAIChat({
+      model: settings.openaiModel || 'gpt-4o-mini',
+      response_format: { type: 'json_object' },
+      max_tokens: 900,
+      messages: [{ role: 'user', content: prompt }]
+    }, settings);
+    const content = data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
+    const parsed = parseAIJson(content);
+    return Array.isArray(parsed.outfits) ? parsed.outfits : [];
+  }
+
+  async function generateOutfitsWithGemini(items, prefs, settings) {
+    const prompt = buildOutfitPromptText(items, prefs);
+    const data = await callGeminiAPI({
+      contents: [{ parts: [{ text: prompt }] }],
+      generationConfig: { responseMimeType: 'application/json' }
+    }, settings);
+    const text = data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts && data.candidates[0].content.parts[0] && data.candidates[0].content.parts[0].text;
+    const parsed = parseAIJson(text);
+    return Array.isArray(parsed.outfits) ? parsed.outfits : [];
+  }
+
+  async function generateCatalogPhotoOpenAI(draft, settings) {
+    const isLocalServer = MW.storage.getBackendMode() === 'local-files';
+    const colorsStr = (draft.colors || []).join(', ') || 'neutre';
+    const prompt = `Studio e-commerce flat-lay product photography of a single clothing item: ${draft.name || 'garment'}, ${draft.subCategory || ''}, color ${colorsStr}, ${draft.material || ''}. Centered on a clean solid warm off-white stone studio background (#EFECE6), soft diffused studio lighting, no mannequin, no model, crisp fabric texture.`;
+    const payload = {
+      model: 'gpt-image-1',
+      prompt,
+      size: '1024x1024'
+    };
+
+    const headers = { 'Content-Type': 'application/json' };
+    let res;
+    if (isLocalServer) {
+      if (settings.openaiKey) headers['X-Api-Key'] = settings.openaiKey;
+      res = await fetch('/api/ai/openai-image', { method: 'POST', headers, body: JSON.stringify(payload) });
+    } else {
+      if (!settings.openaiKey) throw new Error('Falta la clau OpenAI API.');
+      headers['Authorization'] = 'Bearer ' + settings.openaiKey;
+      res = await fetch('https://api.openai.com/v1/images/generations', { method: 'POST', headers, body: JSON.stringify(payload) });
+    }
+    const json = await res.json();
+    if (!res.ok) throw new Error((json.error && json.error.message) || 'Error generant foto de catàleg amb OpenAI.');
+    const first = json.data && json.data[0];
+    if (first && first.b64_json) {
+      return 'data:image/png;base64,' + first.b64_json;
+    }
+    if (first && first.url) return first.url;
+    throw new Error('Resposta inesperada del generador d\'imatges.');
+  }
+
+  async function analyzeLocally(dataUrl, fileName) {
+    const colors = dataUrl ? await MW.imageStudio.extractDominantColors(dataUrl, 2) : ['Negre'];
+    const baseName = (fileName || '').replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
+    let category = 'top';
+    let subCategory = '';
+    const low = baseName.toLowerCase();
+    if (/(texan|pantal|jean|faldilla|short)/.test(low)) { category = 'bottom'; subCategory = 'Pantaló'; }
+    else if (/(abric|jaqueta|cazadora|coat|jacket|blazer)/.test(low)) { category = 'outerwear'; subCategory = 'Jaqueta'; }
+    else if (/(vamba|sabata|bota|sneaker|shoe|boot)/.test(low)) { category = 'shoes'; subCategory = 'Calçat'; }
+    else if (/(vestit|dress|conjunt)/.test(low)) { category = 'dress'; subCategory = 'Vestit'; }
+    else if (/(bossa|gorra|cintur|bufanda|bag|hat)/.test(low)) { category = 'accessory'; subCategory = 'Accessori'; }
+    else if (/(jersei|dessuadora|camisa|samarreta|shirt|hoodie)/.test(low)) { category = 'top'; subCategory = 'Part de dalt'; }
+
+    const catLabel = subCategory || (MW.CATEGORY_MAP[category] || 'Peça');
+    const cleanName = baseName && baseName.length > 2 && !/^(img|dsc|pxl|photo)/i.test(baseName)
+      ? baseName.charAt(0).toUpperCase() + baseName.slice(1)
+      : catLabel + ' ' + colors[0].toLowerCase();
+
+    return normalizeGarmentDraft({
+      name: cleanName,
+      category,
+      subCategory,
+      colors,
+      seasons: ['primavera', 'tardor'],
+      styles: ['casual'],
+      occasions: ['dia-a-dia'],
+      warmth: category === 'outerwear' ? 4 : 3,
+      notes: 'Colors detectats automàticament en local.'
+    });
+  }
+
+  async function testConnection(provider, settings) {
+    if (provider === 'openai') {
+      const res = await callOpenAIChat({
+        model: settings.openaiModel || 'gpt-4o-mini',
+        max_tokens: 10,
+        messages: [{ role: 'user', content: 'Respon només OK' }]
+      }, settings);
+      return !!(res && res.choices);
+    }
+    if (provider === 'gemini') {
+      const res = await callGeminiAPI({
+        contents: [{ parts: [{ text: 'Respon només OK' }] }]
+      }, settings);
+      return !!(res && res.candidates);
+    }
+    return false;
+  }
+
+  MW.aiService = {
+    parseAIJson,
+    normalizeGarmentDraft,
+    buildChatGPTGarmentPrompt,
+    buildChatGPTOutfitPrompt,
+    analyzeWithOpenAI,
+    analyzeWithGemini,
+    generateOutfitsWithOpenAI,
+    generateOutfitsWithGemini,
+    generateCatalogPhotoOpenAI,
+    analyzeLocally,
+    testConnection
+  };
+})(window.MW = window.MW || {});
