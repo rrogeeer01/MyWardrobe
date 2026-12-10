@@ -94,34 +94,6 @@
             <button type="button" id="btn-result-download" class="btn btn-outline btn-sm">⬇ Baixar</button>
           </div>
 
-          <!-- Selected garment layer fine-tuner -->
-          <div id="mannequin-layer-controls" class="layer-inspector is-hidden">
-            <div class="layer-inspector-head">
-              <strong id="layer-selected-name">Peça seleccionada</strong>
-              <button type="button" id="btn-layer-remove" class="btn btn-danger btn-xs">Treure</button>
-            </div>
-            <p class="layer-hint">Arrossega la peça per moure-la, estira les cantonades (o roda del ratolí) per fer-la gran/petita:</p>
-            <div class="layer-sliders">
-              <label>
-                <span>Mida: <strong id="layer-scale-val">41%</strong></span>
-                <input type="range" id="layer-scale" min="10" max="130" value="41" />
-              </label>
-              <label>
-                <span>Rotació: <strong id="layer-rotate-val">0°</strong></span>
-                <input type="range" id="layer-rotate" min="-35" max="35" value="0" />
-              </label>
-              <label>
-                <span>Opacitat: <strong id="layer-opacity-val">100%</strong></span>
-                <input type="range" id="layer-opacity" min="35" max="100" value="100" />
-              </label>
-            </div>
-            <div class="layer-inspector-actions">
-              <button type="button" id="btn-layer-front" class="btn btn-outline btn-xs">Capa davant ↑</button>
-              <button type="button" id="btn-layer-back" class="btn btn-outline btn-xs">Capa darrere ↓</button>
-              <button type="button" id="btn-layer-save-fit" class="btn btn-primary btn-xs">✓ Recordar ajust d'aquesta peça</button>
-            </div>
-          </div>
-
           <div class="tryon-options-row">
             <input type="text" id="tryon-extra-notes" placeholder="Detall opcional (ex: jaqueta oberta, samarreta per dins...)" />
           </div>
@@ -148,6 +120,34 @@
           <div id="mannequin-history-wrap" class="history-wrap is-hidden">
             <span class="history-label">Proves d'aquesta sessió</span>
             <div id="mannequin-history-strip" class="history-strip"></div>
+          </div>
+
+          <!-- Selected garment layer fine-tuner -->
+          <div id="mannequin-layer-controls" class="layer-inspector is-hidden">
+            <div class="layer-inspector-head">
+              <strong id="layer-selected-name">Peça seleccionada</strong>
+              <button type="button" id="btn-layer-remove" class="btn btn-danger btn-xs">Treure</button>
+            </div>
+            <p class="layer-hint">Arrossega la peça per moure-la o estira la cantonada inferior dreta (⤡) per canviar-ne la mida:</p>
+            <div class="layer-sliders">
+              <label>
+                <span>Mida: <strong id="layer-scale-val">41%</strong></span>
+                <input type="range" id="layer-scale" min="10" max="130" value="41" />
+              </label>
+              <label>
+                <span>Rotació: <strong id="layer-rotate-val">0°</strong></span>
+                <input type="range" id="layer-rotate" min="-35" max="35" value="0" />
+              </label>
+              <label>
+                <span>Opacitat: <strong id="layer-opacity-val">100%</strong></span>
+                <input type="range" id="layer-opacity" min="35" max="100" value="100" />
+              </label>
+            </div>
+            <div class="layer-inspector-actions">
+              <button type="button" id="btn-layer-front" class="btn btn-outline btn-xs">Capa davant ↑</button>
+              <button type="button" id="btn-layer-back" class="btn btn-outline btn-xs">Capa darrere ↓</button>
+              <button type="button" id="btn-layer-save-fit" class="btn btn-primary btn-xs">✓ Recordar ajust d'aquesta peça</button>
+            </div>
           </div>
         </div>
 

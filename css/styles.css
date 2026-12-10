@@ -1493,7 +1493,6 @@ select:focus, input[type="text"]:focus, input[type="password"]:focus, textarea:f
   cursor: grab;
   user-select: none;
   touch-action: none;
-  transition: outline-color 0.12s ease;
 }
 
 .mannequin-layer-img {
@@ -1508,66 +1507,32 @@ select:focus, input[type="text"]:focus, input[type="password"]:focus, textarea:f
   cursor: grabbing;
 }
 
-.mannequin-layer.is-selected {
-  outline: 2px dashed var(--accent);
-  outline-offset: 4px;
-  border-radius: 6px;
-}
-
-.resize-handle {
+.resize-corner {
   position: absolute;
-  width: 18px;
-  height: 18px;
+  bottom: 2px;
+  right: 2px;
+  width: 26px;
+  height: 26px;
   border-radius: 50%;
-  background: #FFFFFF;
-  border: 2.5px solid var(--accent);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22);
-  z-index: 5;
-  transition: transform 0.12s ease;
-}
-
-.resize-handle:hover {
-  transform: scale(1.2);
-}
-
-.rh-nw { top: -9px; left: -9px; cursor: nwse-resize; }
-.rh-ne { top: -9px; right: -9px; cursor: nesw-resize; }
-.rh-sw { bottom: -9px; left: -9px; cursor: nesw-resize; }
-.rh-se { bottom: -9px; right: -9px; cursor: nwse-resize; }
-
-.layer-quick-bar {
-  position: absolute;
-  top: -32px;
-  left: 50%;
-  transform: translateX(-50%);
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 2px 5px;
-  border-radius: 999px;
-  background: var(--ink);
-  color: var(--bg);
-  box-shadow: var(--shadow-md);
-  z-index: 6;
-}
-
-.layer-quick-bar button {
-  border: none;
-  background: transparent;
-  color: inherit;
-  width: 24px;
-  height: 22px;
-  border-radius: 999px;
-  font-size: 0.95rem;
-  font-weight: 700;
-  cursor: pointer;
+  background: rgba(255, 255, 255, 0.92);
+  color: var(--ink);
+  border: 1px solid rgba(22, 22, 21, 0.16);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22);
   display: grid;
   place-items: center;
+  font-size: 0.85rem;
+  font-weight: 700;
   line-height: 1;
+  cursor: nwse-resize;
+  z-index: 6;
+  transition: transform 0.12s ease, background 0.12s ease;
 }
 
-.layer-quick-bar button:hover {
-  background: rgba(255, 255, 255, 0.16);
+.resize-corner:hover,
+.resize-corner:active {
+  transform: scale(1.14);
+  background: var(--accent);
+  color: #FFFFFF;
 }
 
 .mannequin-stage-actions {
@@ -2146,11 +2111,111 @@ select:focus, input[type="text"]:focus, input[type="password"]:focus, textarea:f
 }
 
 @media (max-width: 720px) {
+  .header-inner {
+    padding: 0.55rem 0.85rem;
+    gap: 0.55rem;
+    justify-content: space-between;
+  }
+  .status-pill {
+    display: none;
+  }
+  .brand-name {
+    font-size: 1.35rem;
+  }
+  .main-nav {
+    order: 3;
+    width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    justify-content: space-between;
+  }
+  .main-nav::-webkit-scrollbar {
+    display: none;
+  }
+  .nav-tab {
+    padding: 0.42rem 0.65rem;
+    font-size: 0.8rem;
+    flex: 1 0 auto;
+    text-align: center;
+  }
+  .main-container {
+    padding: 0.9rem 0.75rem 3.5rem;
+  }
+  .editorial-bar {
+    margin-bottom: 0.85rem;
+    gap: 0.65rem;
+  }
+  .mannequin-top-actions {
+    width: 100%;
+  }
+  .mannequin-top-actions .btn {
+    flex: 1 1 auto;
+  }
+  .mannequin-stage {
+    max-height: 66dvh;
+    width: auto;
+    max-width: 100%;
+    margin: 0 auto;
+  }
+  .resize-corner {
+    width: 30px;
+    height: 30px;
+    font-size: 0.95rem;
+  }
+  .result-action-bar {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.4rem;
+  }
+  .rack-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.5rem;
+    max-height: 320px;
+  }
+  .quick-connect-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .toolbar-selects {
+    width: 100%;
+  }
+  .toolbar-selects select {
+    flex: 1 1 140px;
+  }
+  input[type="text"],
+  input[type="search"],
+  input[type="password"],
+  select,
+  textarea {
+    font-size: 16px;
+  }
+  .modal-backdrop {
+    padding: 0.5rem;
+    align-items: flex-end;
+  }
+  .modal-panel {
+    max-height: 94dvh;
+    border-radius: 16px;
+  }
+  .modal-header,
+  .modal-body {
+    padding: 0.8rem 1rem;
+  }
+  .preview-stage,
+  .dropzone {
+    height: 240px;
+    min-height: 220px;
+  }
+  .detail-photo-frame,
+  .outfit-detail-photo-frame {
+    max-height: 340px;
+    margin: 0 auto;
+    width: 100%;
+  }
   .wardrobe-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.85rem; }
-  .rack-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .layer-sliders, .tryon-options-row, .save-outfit-grid { grid-template-columns: 1fr; }
   .lookbook-grid, .settings-grid, .ai-modes-grid, .detail-grid, .form-row-2 {
     grid-template-columns: 1fr;
   }
-  .header-inner { justify-content: center; }
 }

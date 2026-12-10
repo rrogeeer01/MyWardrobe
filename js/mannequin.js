@@ -119,20 +119,12 @@
         `opacity:${l.opacity}`,
         `transform:translate(-50%,-50%) rotate(${l.rotate}deg)`
       ].join(';');
-      const controls = isSel ? `
-        <span class="resize-handle rh-nw" data-resize="nw" title="Arrossega per fer gran/petit"></span>
-        <span class="resize-handle rh-ne" data-resize="ne" title="Arrossega per fer gran/petit"></span>
-        <span class="resize-handle rh-sw" data-resize="sw" title="Arrossega per fer gran/petit"></span>
-        <span class="resize-handle rh-se" data-resize="se" title="Arrossega per fer gran/petit"></span>
-        <div class="layer-quick-bar">
-          <button type="button" data-quick-scale="-4" title="Fer més petit">−</button>
-          <button type="button" data-quick-scale="4" title="Fer més gran">+</button>
-          <button type="button" data-quick-remove="1" title="Treure peça">×</button>
-        </div>
-      ` : '';
+      const corner = isSel
+        ? '<span class="resize-corner" data-resize="se" title="Estira per fer gran o petit" aria-label="Canviar mida">⤡</span>'
+        : '';
       return `<div class="mannequin-layer${sel}" data-layer-id="${app.escapeHtml(l.itemId)}" style="${style}">
         <img class="mannequin-layer-img" src="${app.escapeHtml(l.cutoutSrc)}" alt="" draggable="false" />
-        ${controls}
+        ${corner}
       </div>`;
     }).join('');
 
@@ -399,39 +391,34 @@
   }
 
   function bindMannequinEvents() {
-    // Pointer dragging & corner resizing on layers
+    // Pointer dragging, single corner resize, wheel & two-finger pinch zoom
     const stage = $('mannequin-stage');
+    const activePointers = new Map();
     let dragState = null;
-
-    stage.addEventListener('click', (e) => {
-      const quickScale = e.target.closest('[data-quick-scale]');
-      if (quickScale) {
-        e.stopPropagation();
-        const layer = selectedItemId ? getLayer(selectedItemId) : null;
-        if (!layer) return;
-        const delta = Number(quickScale.dataset.quickScale) || 0;
-        layer.scale = Math.min(130, Math.max(10, Math.round(layer.scale + delta)));
-        renderStage();
-        return;
-      }
-      const quickRem = e.target.closest('[data-quick-remove]');
-      if (quickRem) {
-        e.stopPropagation();
-        if (!selectedItemId) return;
-        placed = placed.filter(p => p.itemId !== selectedItemId);
-        selectedItemId = placed.length ? placed[placed.length - 1].itemId : null;
-        render();
-      }
-    });
 
     stage.addEventListener('pointerdown', (e) => {
       if (stageView !== 'mannequin') return;
-      if (e.target.closest('.layer-quick-bar')) {
-        e.stopPropagation();
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (activePointers.size === 2) {
+        const pts = Array.from(activePointers.values());
+        const targetId = selectedItemId || (placed.length ? placed[placed.length - 1].itemId : null);
+        const layer = targetId ? getLayer(targetId) : null;
+        if (layer) {
+          e.preventDefault();
+          selectedItemId = targetId;
+          dragState = {
+            mode: 'pinch',
+            id: targetId,
+            startDist: Math.max(12, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y)),
+            startScale: layer.scale
+          };
+          renderStage();
+        }
         return;
       }
 
-      const handleEl = e.target.closest('.resize-handle');
+      const handleEl = e.target.closest('.resize-corner');
       const layerEl = e.target.closest('.mannequin-layer');
       if (!layerEl) {
         if (selectedItemId) {
@@ -478,10 +465,24 @@
     });
 
     stage.addEventListener('pointermove', (e) => {
+      if (activePointers.has(e.pointerId)) {
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      }
       if (!dragState) return;
       const layer = getLayer(dragState.id);
       if (!layer) return;
       const el = stage.querySelector(`.mannequin-layer[data-layer-id="${CSS.escape(dragState.id)}"]`);
+
+      if (dragState.mode === 'pinch' && activePointers.size >= 2) {
+        const pts = Array.from(activePointers.values());
+        const curDist = Math.max(8, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
+        const nextScale = Math.min(130, Math.max(10, dragState.startScale * (curDist / dragState.startDist)));
+        layer.scale = Math.round(nextScale * 10) / 10;
+        if (el) el.style.width = layer.scale + '%';
+        $('layer-scale').value = String(Math.round(layer.scale));
+        $('layer-scale-val').textContent = Math.round(layer.scale) + '%';
+        return;
+      }
 
       if (dragState.mode === 'resize') {
         const curDist = Math.max(8, Math.hypot(e.clientX - dragState.cx, e.clientY - dragState.cy));
@@ -504,10 +505,15 @@
     });
 
     const endDrag = (e) => {
-      if (dragState && e && e.pointerId !== undefined) {
+      if (e && e.pointerId !== undefined) {
+        activePointers.delete(e.pointerId);
         try { stage.releasePointerCapture(e.pointerId); } catch {}
       }
-      dragState = null;
+      if (activePointers.size < 2 || !dragState || dragState.mode !== 'pinch') {
+        if (activePointers.size === 0 || (dragState && dragState.mode === 'pinch' && activePointers.size < 2)) {
+          dragState = null;
+        }
+      }
     };
     stage.addEventListener('pointerup', endDrag);
     stage.addEventListener('pointercancel', endDrag);
