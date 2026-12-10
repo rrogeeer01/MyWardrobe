@@ -4,6 +4,7 @@
   const state = {
     items: [],
     outfits: [],
+    mannequin: { imageUrl: '', fits: {} },
     settings: MW.storage.loadSettings(),
     filters: {
       search: '',
@@ -65,7 +66,9 @@
     const target = $('view-' + viewName);
     if (target) target.classList.add('is-active');
 
-    if (viewName === 'stylist') {
+    if (viewName === 'mannequin' && MW.mannequin) {
+      MW.mannequin.render();
+    } else if (viewName === 'stylist') {
       renderStylistControls();
     } else if (viewName === 'lookbook') {
       renderLookbook();
@@ -77,7 +80,8 @@
   async function persistWardrobe() {
     await MW.storage.saveWardrobe({
       items: state.items,
-      outfits: state.outfits
+      outfits: state.outfits,
+      mannequin: state.mannequin
     });
     renderStats();
   }
@@ -723,12 +727,16 @@
             <h3 class="outfit-title">${escapeHtml(outfit.title || 'Proposta d\'outfit')}</h3>
             <span class="outfit-vibe">${escapeHtml(outfit.vibe || 'Look recomanat')}</span>
           </div>
+          ${look.previewUrl ? `<div class="lookbook-tryon-preview"><img src="${escapeHtml(look.previewUrl)}" alt="${escapeHtml(look.title)}" /></div>` : ''}
           <div class="outfit-collage">${tiles}</div>
           <p class="outfit-reasoning">${escapeHtml(outfit.reasoning || '')}</p>
           ${outfit.stylingTip ? `<p class="outfit-tip">💡 ${escapeHtml(outfit.stylingTip)}</p>` : ''}
           <div class="outfit-footer">
             <span class="muted-text">${pieces.length} peces seleccionades</span>
-            <button type="button" class="btn btn-primary btn-sm" data-save-outfit="${idx}">♡ Guardar al Lookbook</button>
+            <div style="display:flex;gap:0.5rem;flex-wrap:wrap">
+              <button type="button" class="btn btn-outline btn-sm" data-try-outfit="${idx}">👤 Provar al maniquí</button>
+              <button type="button" class="btn btn-primary btn-sm" data-save-outfit="${idx}">♡ Guardar al Lookbook</button>
+            </div>
           </div>
         </article>
       `;
@@ -801,6 +809,7 @@
             </div>
             <span class="outfit-vibe">${escapeHtml(look.vibe || look.occasion || '')}</span>
           </div>
+          ${look.previewUrl ? `<div class="lookbook-tryon-preview"><img src="${escapeHtml(look.previewUrl)}" alt="${escapeHtml(look.title)}" /></div>` : ''}
           <div class="outfit-collage">
             ${pieces.map(p => `
               <div class="outfit-piece-tile">
@@ -850,7 +859,7 @@
     });
     $('brand-home').addEventListener('click', (e) => {
       e.preventDefault();
-      switchView('wardrobe');
+      switchView('mannequin');
     });
     $('active-ai-badge').addEventListener('click', () => switchView('settings'));
     $('btn-goto-stylist').addEventListener('click', () => switchView('stylist'));
@@ -1003,13 +1012,19 @@
     });
 
     document.addEventListener('paste', async (e) => {
-      if ($('modal-garment').classList.contains('is-hidden')) return;
       const items = (e.clipboardData && e.clipboardData.items) ? Array.from(e.clipboardData.items) : [];
       const imgItem = items.find(it => it.type && it.type.startsWith('image/'));
       if (!imgItem) return;
-      e.preventDefault();
-      const blob = imgItem.getAsFile();
-      if (blob) await replaceCurrentPhotoFromBlob(blob);
+
+      if (!$('modal-garment').classList.contains('is-hidden')) {
+        e.preventDefault();
+        const blob = imgItem.getAsFile();
+        if (blob) await replaceCurrentPhotoFromBlob(blob);
+      } else if ($('view-mannequin').classList.contains('is-active') && MW.mannequin) {
+        e.preventDefault();
+        const blob = imgItem.getAsFile();
+        if (blob) await MW.mannequin.handlePastedImageBlob(blob);
+      }
     });
 
     $('btn-catalog-openai').addEventListener('click', async () => {
@@ -1150,6 +1165,14 @@
       renderWardrobe();
       toast('Registrat com a portat avui!', 'success');
     });
+    $('btn-detail-mannequin').addEventListener('click', async () => {
+      const id = state.detailItemId;
+      closeDetailModal();
+      if (id && MW.mannequin) {
+        await MW.mannequin.equipItem(id, { forceAdd: true });
+        switchView('mannequin');
+      }
+    });
     $('btn-detail-combine').addEventListener('click', () => {
       state.stylist.heroItemId = state.detailItemId;
       closeDetailModal();
@@ -1231,6 +1254,15 @@
     });
 
     $('stylist-results').addEventListener('click', async (e) => {
+      const tryBtn = e.target.closest('[data-try-outfit]');
+      if (tryBtn) {
+        const outfit = state.stylist.results[Number(tryBtn.dataset.tryOutfit)];
+        if (outfit && MW.mannequin) {
+          await MW.mannequin.loadOutfit(outfit.itemIds || []);
+          switchView('mannequin');
+        }
+        return;
+      }
       const saveBtn = e.target.closest('[data-save-outfit]');
       if (!saveBtn) return;
       const outfit = state.stylist.results[Number(saveBtn.dataset.saveOutfit)];
@@ -1347,7 +1379,11 @@
     });
 
     $('btn-export-backup').addEventListener('click', async () => {
-      const backup = await MW.storage.exportBackup({ items: state.items, outfits: state.outfits });
+      const backup = await MW.storage.exportBackup({
+        items: state.items,
+        outfits: state.outfits,
+        mannequin: state.mannequin
+      });
       const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -1367,8 +1403,10 @@
         const imported = await MW.storage.importBackup(parsed);
         state.items = imported.items;
         state.outfits = imported.outfits;
+        state.mannequin = imported.mannequin || { imageUrl: '', fits: {} };
         await persistWardrobe();
         renderWardrobe();
+        if (MW.mannequin) MW.mannequin.render();
         toast(`Importades ${state.items.length} peces!`, 'success');
       } catch (err) {
         toast(err.message || 'Error important la còpia.', 'error');
@@ -1401,10 +1439,29 @@
     const loaded = await MW.storage.loadWardrobe();
     state.items = loaded.items;
     state.outfits = loaded.outfits;
+    state.mannequin = loaded.mannequin || { imageUrl: '', fits: {} };
 
     bindEvents();
     renderWardrobe();
     renderStylistControls();
+    if (MW.mannequin) {
+      MW.mannequin.init({
+        getState: () => state,
+        persist: persistWardrobe,
+        toast,
+        switchView,
+        renderLookbook,
+        escapeHtml,
+        openAddModal: () => openGarmentModal(null),
+        loadSampleWardrobe: async () => {
+          state.items = MW.sampleData.getSampleItems();
+          await persistWardrobe();
+          renderWardrobe();
+          MW.mannequin.render();
+          toast('Armari d\'exemple carregat (6 peces)!', 'success');
+        }
+      });
+    }
   }
 
   document.addEventListener('DOMContentLoaded', init);

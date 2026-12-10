@@ -90,6 +90,16 @@
     return { mode: backendMode, serverInfo };
   }
 
+  function normalizeMannequin(raw) {
+    if (raw && typeof raw === 'object') {
+      return {
+        imageUrl: typeof raw.imageUrl === 'string' ? raw.imageUrl : '',
+        fits: (raw.fits && typeof raw.fits === 'object') ? raw.fits : {}
+      };
+    }
+    return { imageUrl: '', fits: {} };
+  }
+
   async function loadWardrobe() {
     if (backendMode === 'local-files') {
       const res = await fetch('/api/wardrobe', { cache: 'no-store' });
@@ -98,6 +108,7 @@
         return {
           items: Array.isArray(data.items) ? data.items : [],
           outfits: Array.isArray(data.outfits) ? data.outfits : [],
+          mannequin: normalizeMannequin(data.mannequin),
           version: data.version || 1
         };
       }
@@ -108,13 +119,14 @@
         return {
           items: Array.isArray(data.items) ? data.items : [],
           outfits: Array.isArray(data.outfits) ? data.outfits : [],
+          mannequin: normalizeMannequin(data.mannequin),
           version: data.version || 1
         };
       }
     } catch {
       // Fallback empty
     }
-    return { items: [], outfits: [], version: 1 };
+    return { items: [], outfits: [], mannequin: { imageUrl: '', fits: {} }, version: 1 };
   }
 
   async function saveImageAsset(itemId, dataUrl, suffix) {
@@ -147,7 +159,8 @@
       version: 1,
       updatedAt: new Date().toISOString(),
       items: state.items || [],
-      outfits: state.outfits || []
+      outfits: state.outfits || [],
+      mannequin: normalizeMannequin(state.mannequin)
     };
     if (backendMode === 'local-files') {
       const res = await fetch('/api/wardrobe', {
@@ -186,12 +199,25 @@
       }
       itemsCopy.push(clone);
     }
+    const outfitsCopy = [];
+    for (const o of (state.outfits || [])) {
+      const oc = { ...o };
+      if (oc.previewUrl) {
+        oc.previewUrl = await toDataUrlIfUrl(oc.previewUrl);
+      }
+      outfitsCopy.push(oc);
+    }
+    const man = normalizeMannequin(state.mannequin);
+    if (man.imageUrl) {
+      man.imageUrl = await toDataUrlIfUrl(man.imageUrl);
+    }
     return {
       app: 'MyWardrobe',
       version: 1,
       exportedAt: new Date().toISOString(),
       items: itemsCopy,
-      outfits: state.outfits || []
+      outfits: outfitsCopy,
+      mannequin: man
     };
   }
 
@@ -210,8 +236,19 @@
       }
       importedItems.push(item);
     }
-    const importedOutfits = Array.isArray(parsed.outfits) ? parsed.outfits : [];
-    return { items: importedItems, outfits: importedOutfits };
+    const importedOutfits = [];
+    for (const rawO of (Array.isArray(parsed.outfits) ? parsed.outfits : [])) {
+      const o = { ...rawO, id: rawO.id || MW.uid('look') };
+      if (o.previewUrl && o.previewUrl.startsWith('data:image/')) {
+        o.previewUrl = await saveImageAsset(o.id, o.previewUrl, 'tryon');
+      }
+      importedOutfits.push(o);
+    }
+    const man = normalizeMannequin(parsed.mannequin);
+    if (man.imageUrl && man.imageUrl.startsWith('data:image/')) {
+      man.imageUrl = await saveImageAsset('mannequin_base', man.imageUrl, 'base');
+    }
+    return { items: importedItems, outfits: importedOutfits, mannequin: man };
   }
 
   MW.storage = {

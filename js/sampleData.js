@@ -144,7 +144,33 @@
     ];
   }
 
+  function getFallbackMannequinSvgUrl() {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 640" width="420" height="640">
+      <rect width="420" height="640" fill="#EFECE6"/>
+      <ellipse cx="210" cy="602" rx="92" ry="14" fill="rgba(22,22,21,0.10)"/>
+      <!-- Head & Neck -->
+      <ellipse cx="210" cy="76" rx="26" ry="32" fill="#DDD5C8" stroke="#C6BCAE" stroke-width="2.5"/>
+      <path d="M196 105 L196 132 L224 132 L224 105 Z" fill="#DDD5C8"/>
+      <!-- Torso & Arms -->
+      <path d="M196 128 L142 146 Q128 152 126 172 L114 316 Q113 332 126 334 Q138 334 142 318 L156 202 L162 328 L258 328 L264 202 L278 318 Q282 334 294 334 Q307 332 306 316 L294 172 Q292 152 278 146 L224 128 Z" fill="#E3DCD0" stroke="#C6BCAE" stroke-width="2.5" stroke-linejoin="round"/>
+      <!-- Legs -->
+      <path d="M162 326 L154 548 Q154 560 168 560 L186 560 Q196 560 198 546 L208 378 L212 378 L222 546 Q224 560 234 560 L252 560 Q266 560 266 548 L258 326 Z" fill="#DDD5C8" stroke="#C6BCAE" stroke-width="2.5" stroke-linejoin="round"/>
+      <!-- Feet -->
+      <ellipse cx="176" cy="574" rx="22" ry="11" fill="#D4CBBD" stroke="#C6BCAE" stroke-width="2"/>
+      <ellipse cx="244" cy="574" rx="22" ry="11" fill="#D4CBBD" stroke="#C6BCAE" stroke-width="2"/>
+      <!-- Subtle center tailor seam -->
+      <line x1="210" y1="138" x2="210" y2="326" stroke="#CEC5B7" stroke-width="1.5" stroke-dasharray="5 5"/>
+    </svg>`;
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  }
+
+  function getDefaultMannequinUrl() {
+    return 'assets/mannequin.png';
+  }
+
   MW.sampleData = {
-    getSampleItems
+    getSampleItems,
+    getDefaultMannequinUrl,
+    getFallbackMannequinSvgUrl
   };
 })(window.MW = window.MW || {});

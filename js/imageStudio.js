@@ -411,11 +411,218 @@
     return frameCutoutOnCanvas(canvas, backdrop);
   }
 
+  async function makeTransparentForMannequin(src) {
+    const img = await loadImage(src);
+    const maxProcess = 720;
+    let w = img.naturalWidth || img.width;
+    let h = img.naturalHeight || img.height;
+    if (w > maxProcess || h > maxProcess) {
+      const r = Math.min(maxProcess / w, maxProcess / h);
+      w = Math.max(1, Math.round(w * r));
+      h = Math.max(1, Math.round(h * r));
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0, w, h);
+    const imageData = ctx.getImageData(0, 0, w, h);
+    const data = imageData.data;
+
+    let transCount = 0;
+    const totalPixels = w * h;
+    const step = Math.max(1, Math.floor(totalPixels / 2000));
+    let sampled = 0;
+    for (let i = 0; i < totalPixels; i += step) {
+      sampled++;
+      if (data[i * 4 + 3] < 40) transCount++;
+    }
+
+    if (sampled > 0 && (transCount / sampled) <= 0.15) {
+      // Check perimeter uniformity (covering #EFECE6, #FFFFFF, and clean studio cards)
+      const borderCoords = [];
+      const bStep = Math.max(2, Math.floor(Math.min(w, h) / 14));
+      for (let x = 2; x < w - 2; x += bStep) {
+        borderCoords.push([x, 2], [x, h - 3]);
+      }
+      for (let y = 2; y < h - 2; y += bStep) {
+        borderCoords.push([2, y], [w - 3, y]);
+      }
+
+      const opaque = [];
+      for (const [bx, by] of borderCoords) {
+        const idx = (by * w + bx) * 4;
+        if (data[idx + 3] >= 40) opaque.push([data[idx], data[idx + 1], data[idx + 2]]);
+      }
+
+      let uniform = false;
+      let sr = 0, sg = 0, sb = 0;
+      if (opaque.length > 0) {
+        for (const [r, g, b] of opaque) { sr += r; sg += g; sb += b; }
+        sr /= opaque.length; sg /= opaque.length; sb /= opaque.length;
+        let totalD = 0;
+        for (const [r, g, b] of opaque) totalD += colorDist(r, g, b, sr, sg, sb);
+        uniform = (totalD / opaque.length) < 42;
+      }
+
+      if (uniform) {
+        const tol = 32;
+        const tolSq = tol * tol;
+        const visited = new Uint8Array(totalPixels);
+        const isBg = new Uint8Array(totalPixels);
+        const queue = new Int32Array(totalPixels);
+        let qHead = 0, qTail = 0;
+
+        const seeds = [
+          [0, 0], [w - 1, 0], [0, h - 1], [w - 1, h - 1],
+          [Math.floor(w / 2), 0], [Math.floor(w / 2), h - 1],
+          [0, Math.floor(h / 2)], [w - 1, Math.floor(h / 2)]
+        ];
+        for (const [sx, sy] of seeds) {
+          const pos = sy * w + sx;
+          if (!visited[pos]) {
+            const idx = pos * 4;
+            if (colorDist(data[idx], data[idx + 1], data[idx + 2], sr, sg, sb) <= tol * 1.5) {
+              visited[pos] = 1;
+              isBg[pos] = 1;
+              queue[qTail++] = pos;
+            }
+          }
+        }
+
+        while (qHead < qTail) {
+          const pos = queue[qHead++];
+          const px = pos % w;
+          const py = (pos - px) / w;
+          const pIdx = pos * 4;
+          const pr = data[pIdx], pg = data[pIdx + 1], pb = data[pIdx + 2];
+
+          const neighbors = [];
+          if (px > 0) neighbors.push(pos - 1);
+          if (px < w - 1) neighbors.push(pos + 1);
+          if (py > 0) neighbors.push(pos - w);
+          if (py < h - 1) neighbors.push(pos + w);
+
+          for (let i = 0; i < neighbors.length; i++) {
+            const nPos = neighbors[i];
+            if (visited[nPos]) continue;
+            const nIdx = nPos * 4;
+            const nr = data[nIdx], ng = data[nIdx + 1], nb = data[nIdx + 2];
+            const distBgSq = (nr - sr) * (nr - sr) + (ng - sg) * (ng - sg) + (nb - sb) * (nb - sb);
+            const distLocalSq = (nr - pr) * (nr - pr) + (ng - pg) * (ng - pg) + (nb - pb) * (nb - pb);
+            if (distBgSq <= tolSq * 1.4 || (distLocalSq <= tolSq * 0.45 && distBgSq <= tolSq * 2.5)) {
+              visited[nPos] = 1;
+              isBg[nPos] = 1;
+              queue[qTail++] = nPos;
+            }
+          }
+        }
+
+        for (let y = 0; y < h; y++) {
+          for (let x = 0; x < w; x++) {
+            const pos = y * w + x;
+            if (isBg[pos]) {
+              data[pos * 4 + 3] = 0;
+            } else {
+              let bgN = 0;
+              if (x > 0 && isBg[pos - 1]) bgN++;
+              if (x < w - 1 && isBg[pos + 1]) bgN++;
+              if (y > 0 && isBg[pos - w]) bgN++;
+              if (y < h - 1 && isBg[pos + w]) bgN++;
+              if (bgN > 0) data[pos * 4 + 3] = Math.max(70, 255 - bgN * 45);
+            }
+          }
+        }
+        ctx.putImageData(imageData, 0, 0);
+      }
+    }
+
+    // Tight-crop to opaque bounding box (alpha > 20) with 6px margin
+    const finalData = ctx.getImageData(0, 0, w, h).data;
+    let minX = w, minY = h, maxX = -1, maxY = -1;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        if (finalData[(y * w + x) * 4 + 3] > 20) {
+          if (x < minX) minX = x;
+          if (y < minY) minY = y;
+          if (x > maxX) maxX = x;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+    if (maxX < minX || maxY < minY) {
+      return canvas.toDataURL('image/png');
+    }
+    const pad = 6;
+    const sx = Math.max(0, minX - pad);
+    const sy = Math.max(0, minY - pad);
+    const sw = Math.min(w - sx, maxX - minX + 1 + pad * 2);
+    const sh = Math.min(h - sy, maxY - minY + 1 + pad * 2);
+
+    const out = document.createElement('canvas');
+    out.width = sw;
+    out.height = sh;
+    out.getContext('2d').drawImage(canvas, sx, sy, sw, sh, 0, 0, sw, sh);
+    return out.toDataURL('image/png');
+  }
+
+  async function composeMannequinSnapshot(baseImgUrl, layers) {
+    const outW = 720;
+    const outH = 1080;
+    const canvas = document.createElement('canvas');
+    canvas.width = outW;
+    canvas.height = outH;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#EFECE6';
+    ctx.fillRect(0, 0, outW, outH);
+
+    if (baseImgUrl) {
+      try {
+        const baseImg = await loadImage(baseImgUrl);
+        const bw = baseImg.naturalWidth || baseImg.width;
+        const bh = baseImg.naturalHeight || baseImg.height;
+        const ratio = Math.min(outW / bw, outH / bh);
+        const dw = bw * ratio;
+        const dh = bh * ratio;
+        ctx.drawImage(baseImg, (outW - dw) / 2, (outH - dh) / 2, dw, dh);
+      } catch {
+        // Ignore broken base image
+      }
+    }
+
+    const sorted = (layers || []).slice().sort((a, b) => (a.z || 0) - (b.z || 0));
+    for (const layer of sorted) {
+      if (!layer.cutoutSrc) continue;
+      try {
+        const lImg = await loadImage(layer.cutoutSrc);
+        const lw = lImg.naturalWidth || lImg.width;
+        const lh = lImg.naturalHeight || lImg.height;
+        const drawW = ((layer.scale || 40) / 100) * outW;
+        const drawH = drawW * (lh / Math.max(1, lw));
+        const cx = ((layer.x || 50) / 100) * outW;
+        const cy = ((layer.y || 50) / 100) * outH;
+        ctx.save();
+        ctx.globalAlpha = typeof layer.opacity === 'number' ? layer.opacity : 1;
+        ctx.translate(cx, cy);
+        ctx.rotate(((layer.rotate || 0) * Math.PI) / 180);
+        ctx.drawImage(lImg, -drawW / 2, -drawH / 2, drawW, drawH);
+        ctx.restore();
+      } catch {
+        // Ignore broken layer image
+      }
+    }
+
+    return canvas.toDataURL('image/png');
+  }
+
   MW.imageStudio = {
     compressImage,
     hasUniformBackground,
     extractDominantColors,
     removeBackgroundLocal,
-    removeBackgroundAI
+    removeBackgroundAI,
+    makeTransparentForMannequin,
+    composeMannequinSnapshot
   };
 })(window.MW = window.MW || {});

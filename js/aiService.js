@@ -345,6 +345,60 @@
     throw new Error('Resposta inesperada del generador d\'imatges.');
   }
 
+  function buildChatGPTTryOnPrompt(placedItems, hasUserPhoto) {
+    const listText = (placedItems || []).map((it, idx) => {
+      const cols = (it.colors || []).join(', ');
+      return `- Peça ${idx + 1}: ${it.name} (${MW.CATEGORY_MAP[it.category] || it.category}${cols ? ', color ' + cols : ''}${it.material ? ', ' + it.material : ''})`;
+    }).join('\n');
+
+    return [
+      hasUserPhoto
+        ? 'Adjunto la meva foto de cos sencer (Imatge 1: el meu maniquí personal) i les fotos de les peces de roba del meu armari:'
+        : 'Adjunto la imatge base del maniquí (Imatge 1) i les fotos de les peces de roba del meu armari:',
+      listText || '- Peces adjuntes',
+      '',
+      'Genera una imatge fotorrealista de cos sencer on la persona de la Imatge 1 porti posades EXACTAMENT aquestes peces de roba combinades juntes.',
+      'Mantingues fidels la cara real, el pentinat, les proporcions del cos i la postura de la Imatge 1, amb plecs de tela naturals, ombres coherents i il·luminació neta d\'estudi.'
+    ].join('\n');
+  }
+
+  async function generateTryOnOpenAI(mannequinSrc, placedItems, settings) {
+    if (!settings.openaiKey) {
+      throw new Error('Per generar el Try-On directe dins la web cal la teva OpenAI API Key a Configuració (o fes servir Mode ChatGPT Plus a 0 €!).');
+    }
+    const form = new FormData();
+    form.append('model', 'gpt-image-1');
+    form.append('prompt', buildChatGPTTryOnPrompt(placedItems, true));
+
+    const manBlob = await (await fetch(mannequinSrc)).blob();
+    form.append('image[]', manBlob, 'mannequin.png');
+
+    for (let i = 0; i < placedItems.length; i++) {
+      const item = placedItems[i];
+      if (!item || !item.imageUrl) continue;
+      const b = await (await fetch(item.imageUrl)).blob();
+      form.append('image[]', b, `garment_${i + 1}.png`);
+    }
+
+    const res = await fetch('https://api.openai.com/v1/images/edits', {
+      method: 'POST',
+      headers: {
+        'Authorization': 'Bearer ' + settings.openaiKey
+      },
+      body: form
+    });
+    const json = await res.json();
+    if (!res.ok) {
+      throw new Error((json.error && json.error.message) || 'Error generant el Try-On amb OpenAI.');
+    }
+    const first = json.data && json.data[0];
+    if (first && first.b64_json) {
+      return 'data:image/png;base64,' + first.b64_json;
+    }
+    if (first && first.url) return first.url;
+    throw new Error('Resposta inesperada del generador Try-On.');
+  }
+
   async function analyzeLocally(dataUrl, fileName) {
     const colors = dataUrl ? await MW.imageStudio.extractDominantColors(dataUrl, 2) : ['Negre'];
     const baseName = (fileName || '').replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
@@ -401,12 +455,14 @@
     normalizeGarmentDraft,
     buildChatGPTGarmentPrompt,
     buildChatGPTStudioPhotoPrompt,
+    buildChatGPTTryOnPrompt,
     buildChatGPTOutfitPrompt,
     analyzeWithOpenAI,
     analyzeWithGemini,
     generateOutfitsWithOpenAI,
     generateOutfitsWithGemini,
     generateCatalogPhotoOpenAI,
+    generateTryOnOpenAI,
     analyzeLocally,
     testConnection
   };

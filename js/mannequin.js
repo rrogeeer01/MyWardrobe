@@ -1,0 +1,674 @@
+(function (MW) {
+  'use strict';
+
+  const SLOT_DEFAULTS = {
+    outerwear: { x: 50, y: 37, scale: 45, rotate: 0, opacity: 1, z: 30 },
+    top:       { x: 50, y: 37, scale: 41, rotate: 0, opacity: 1, z: 20 },
+    dress:     { x: 50, y: 48, scale: 45, rotate: 0, opacity: 1, z: 22 },
+    bottom:    { x: 50, y: 63, scale: 38, rotate: 0, opacity: 1, z: 15 },
+    shoes:     { x: 50, y: 90, scale: 26, rotate: 0, opacity: 1, z: 25 },
+    accessory: { x: 74, y: 22, scale: 20, rotate: 0, opacity: 1, z: 35 }
+  };
+
+  let app = null;
+  let placed = []; // { itemId, category, x, y, scale, rotate, opacity, z, cutoutSrc }
+  let selectedItemId = null;
+  let rackCategory = 'all';
+  let aiResultUrl = '';
+  let stageView = 'mannequin'; // 'mannequin' | 'ai-result'
+  const transparentCache = new Map();
+
+  const $ = (id) => document.getElementById(id);
+
+  function getBaseMannequinSrc() {
+    const st = app.getState();
+    return (st.mannequin && st.mannequin.imageUrl) || MW.sampleData.getDefaultMannequinUrl();
+  }
+
+  async function getTransparentSrc(item) {
+    const key = item.id + '|' + item.imageUrl;
+    if (transparentCache.has(key)) return transparentCache.get(key);
+    try {
+      const cutout = await MW.imageStudio.makeTransparentForMannequin(item.imageUrl);
+      transparentCache.set(key, cutout);
+      return cutout;
+    } catch {
+      return item.imageUrl;
+    }
+  }
+
+  function getLayer(itemId) {
+    return placed.find(l => l.itemId === itemId) || null;
+  }
+
+  function syncInspector() {
+    const box = $('mannequin-layer-controls');
+    const layer = selectedItemId ? getLayer(selectedItemId) : null;
+    if (!layer || stageView !== 'mannequin') {
+      box.classList.add('is-hidden');
+      return;
+    }
+    const st = app.getState();
+    const item = st.items.find(i => i.id === layer.itemId);
+    box.classList.remove('is-hidden');
+    $('layer-selected-name').textContent = item ? item.name : 'Peça seleccionada';
+    $('layer-scale').value = String(Math.round(layer.scale));
+    $('layer-scale-val').textContent = Math.round(layer.scale) + '%';
+    $('layer-rotate').value = String(Math.round(layer.rotate));
+    $('layer-rotate-val').textContent = Math.round(layer.rotate) + '°';
+    const opPct = Math.round((layer.opacity || 1) * 100);
+    $('layer-opacity').value = String(opPct);
+    $('layer-opacity-val').textContent = opPct + '%';
+  }
+
+  function renderStage() {
+    const baseImg = $('mannequin-base-img');
+    const layersWrap = $('mannequin-layers');
+    const aiImg = $('mannequin-ai-result-img');
+
+    baseImg.onerror = function () {
+      baseImg.onerror = null;
+      baseImg.src = MW.sampleData.getFallbackMannequinSvgUrl();
+    };
+    baseImg.src = getBaseMannequinSrc();
+
+    document.querySelectorAll('#mannequin-view-toggle .seg-btn').forEach(b => {
+      b.classList.toggle('is-active', b.dataset.mview === stageView);
+    });
+
+    if (stageView === 'ai-result' && aiResultUrl) {
+      baseImg.classList.add('is-hidden');
+      layersWrap.classList.add('is-hidden');
+      aiImg.classList.remove('is-hidden');
+      aiImg.src = aiResultUrl;
+    } else {
+      if (stageView === 'ai-result' && !aiResultUrl) stageView = 'mannequin';
+      baseImg.classList.remove('is-hidden');
+      layersWrap.classList.remove('is-hidden');
+      aiImg.classList.add('is-hidden');
+      aiImg.src = '';
+    }
+
+    const sorted = placed.slice().sort((a, b) => a.z - b.z);
+    layersWrap.innerHTML = sorted.map(l => {
+      const sel = l.itemId === selectedItemId ? ' is-selected' : '';
+      const style = [
+        `left:${l.x}%`,
+        `top:${l.y}%`,
+        `width:${l.scale}%`,
+        `z-index:${l.z}`,
+        `opacity:${l.opacity}`,
+        `transform:translate(-50%,-50%) rotate(${l.rotate}deg)`
+      ].join(';');
+      return `<img class="mannequin-layer${sel}" data-layer-id="${app.escapeHtml(l.itemId)}" src="${app.escapeHtml(l.cutoutSrc)}" alt="" style="${style}" draggable="false" />`;
+    }).join('');
+
+    syncInspector();
+  }
+
+  function renderRack() {
+    const st = app.getState();
+    const pillsEl = $('mannequin-rack-pills');
+    const gridEl = $('mannequin-rack-grid');
+
+    const cats = [{ id: 'all', label: 'Tot' }, ...MW.CATEGORIES];
+    pillsEl.innerHTML = cats.map(c =>
+      `<button type="button" class="pill${rackCategory === c.id ? ' is-active' : ''}" data-rack-cat="${c.id}">${app.escapeHtml(c.label)}</button>`
+    ).join('');
+
+    if (!st.items || st.items.length === 0) {
+      gridEl.innerHTML = `
+        <div class="rack-empty">
+          <p>Encara no tens peces a l'armari per vestir el maniquí.</p>
+          <div class="rack-empty-actions">
+            <button type="button" class="btn btn-primary btn-sm" data-rack-action="add">+ Afegir la meva primera peça</button>
+            <button type="button" class="btn btn-outline btn-sm" data-rack-action="sample">Provar amb 6 peces d'exemple</button>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    const filtered = rackCategory === 'all'
+      ? st.items
+      : st.items.filter(i => i.category === rackCategory);
+
+    if (filtered.length === 0) {
+      gridEl.innerHTML = `<div class="rack-empty"><p>No hi ha peces en aquesta categoria.</p></div>`;
+      return;
+    }
+
+    const equippedSet = new Set(placed.map(p => p.itemId));
+    gridEl.innerHTML = filtered.map(item => {
+      const eq = equippedSet.has(item.id) ? ' is-equipped' : '';
+      return `
+        <button type="button" class="rack-item${eq}" data-equip-id="${app.escapeHtml(item.id)}" title="${app.escapeHtml(item.name)}">
+          <div class="rack-item-thumb">
+            <img src="${app.escapeHtml(item.imageUrl)}" alt="${app.escapeHtml(item.name)}" loading="lazy" />
+            ${eq ? '<span class="rack-check" aria-hidden="true">✓</span>' : ''}
+          </div>
+          <span class="rack-item-name">${app.escapeHtml(item.name)}</span>
+        </button>
+      `;
+    }).join('');
+  }
+
+  function renderTryOnPanel() {
+    const st = app.getState();
+    const placedItems = placed.map(p => st.items.find(i => i.id === p.itemId)).filter(Boolean);
+    const packEl = $('tryon-pack-list');
+
+    const baseSrc = getBaseMannequinSrc();
+    const thumbs = [
+      { label: '1. Maniquí', src: baseSrc, file: 'maniqui.png' },
+      ...placedItems.map((it, idx) => ({
+        label: `${idx + 2}. ${it.name}`,
+        src: it.imageUrl,
+        file: `peca_${idx + 1}.png`
+      }))
+    ];
+
+    packEl.innerHTML = thumbs.map((t, idx) => `
+      <button type="button" class="tryon-pack-chip" data-pack-idx="${idx}" title="Clic per descarregar ${app.escapeHtml(t.label)}">
+        <img src="${app.escapeHtml(t.src)}" alt="${app.escapeHtml(t.label)}" />
+        <span>${app.escapeHtml(t.label)}</span>
+      </button>
+    `).join('');
+
+    const hasOpenAI = !!(st.settings && st.settings.openaiKey);
+    $('btn-tryon-openai').classList.toggle('is-hidden', !hasOpenAI);
+  }
+
+  function render() {
+    if (!app) return;
+    renderStage();
+    renderRack();
+    renderTryOnPanel();
+  }
+
+  async function equipItem(itemId, options = {}) {
+    const st = app.getState();
+    const item = st.items.find(i => i.id === itemId);
+    if (!item) return;
+
+    const already = getLayer(itemId);
+    if (already && !options.forceAdd) {
+      placed = placed.filter(p => p.itemId !== itemId);
+      if (selectedItemId === itemId) {
+        selectedItemId = placed.length ? placed[placed.length - 1].itemId : null;
+      }
+      render();
+      return;
+    }
+
+    // Slot rules: replace same primary category (except accessories) & swap dress <-> top+bottom
+    if (item.category === 'dress') {
+      placed = placed.filter(p => p.category !== 'dress' && p.category !== 'top' && p.category !== 'bottom');
+    } else if (item.category === 'top' || item.category === 'bottom') {
+      placed = placed.filter(p => p.category !== 'dress' && p.category !== item.category);
+    } else if (item.category !== 'accessory') {
+      placed = placed.filter(p => p.category !== item.category);
+    } else {
+      placed = placed.filter(p => p.itemId !== itemId);
+    }
+
+    const cutoutSrc = await getTransparentSrc(item);
+    const savedFit = st.mannequin && st.mannequin.fits && st.mannequin.fits[item.id];
+    const basePreset = SLOT_DEFAULTS[item.category] || SLOT_DEFAULTS.top;
+    const fit = savedFit ? { ...basePreset, ...savedFit } : { ...basePreset };
+
+    if (item.category === 'accessory') {
+      const accCount = placed.filter(p => p.category === 'accessory').length;
+      if (!savedFit && accCount > 0) {
+        fit.y = Math.min(82, basePreset.y + accCount * 14);
+      }
+    }
+
+    placed.push({
+      itemId: item.id,
+      category: item.category,
+      x: fit.x,
+      y: fit.y,
+      scale: fit.scale,
+      rotate: fit.rotate,
+      opacity: fit.opacity,
+      z: fit.z,
+      cutoutSrc
+    });
+    selectedItemId = item.id;
+    stageView = 'mannequin';
+    render();
+  }
+
+  async function loadOutfit(itemIds) {
+    placed = [];
+    selectedItemId = null;
+    aiResultUrl = '';
+    stageView = 'mannequin';
+    for (const id of (itemIds || [])) {
+      await equipItem(id, { forceAdd: true });
+    }
+    render();
+  }
+
+  async function handlePastedImageBlob(blob) {
+    if (!blob) return;
+    const { dataUrl } = await MW.imageStudio.compressImage(blob, 1080);
+    aiResultUrl = dataUrl;
+    stageView = 'ai-result';
+    render();
+    app.toast('Resultat fotorrealista enganxat! Pots desar-lo al Lookbook.', 'success');
+  }
+
+  function downloadDataUrl(url, filename) {
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+
+  async function saveLookFromMannequin() {
+    const st = app.getState();
+    const itemIds = placed.map(p => p.itemId);
+    if (itemIds.length === 0 && !aiResultUrl) {
+      app.toast('Posa almenys una peça al maniquí abans de desar el look.', 'error');
+      return;
+    }
+
+    let previewDataUrl = aiResultUrl;
+    if (!previewDataUrl) {
+      previewDataUrl = await MW.imageStudio.composeMannequinSnapshot(getBaseMannequinSrc(), placed);
+    }
+
+    const lookId = MW.uid('look');
+    let savedPreviewUrl = previewDataUrl;
+    try {
+      if (previewDataUrl && previewDataUrl.startsWith('data:image/')) {
+        savedPreviewUrl = await MW.storage.saveImageAsset(lookId, previewDataUrl, 'tryon');
+      }
+    } catch {
+      // Keep inline dataUrl fallback
+    }
+
+    const names = itemIds
+      .map(id => st.items.find(i => i.id === id))
+      .filter(Boolean)
+      .map(i => i.name);
+
+    st.outfits.unshift({
+      id: lookId,
+      title: names.length > 0 ? names.slice(0, 2).join(' + ') : 'Look al maniquí',
+      vibe: aiResultUrl ? 'Try-On IA' : 'Provador',
+      occasion: 'dia-a-dia',
+      weather: 'suau',
+      itemIds,
+      previewUrl: savedPreviewUrl,
+      reasoning: names.length > 0 ? 'Combinació creada al teu maniquí personal: ' + names.join(', ') + '.' : 'Look creat al provador virtual.',
+      stylingTip: '',
+      wearCount: 0,
+      createdAt: new Date().toISOString()
+    });
+
+    await app.persist();
+    app.renderLookbook();
+    app.toast('Look desat al Lookbook!', 'success');
+  }
+
+  function bindMannequinEvents() {
+    // Pointer dragging on layers
+    const stage = $('mannequin-stage');
+    let dragState = null;
+
+    stage.addEventListener('pointerdown', (e) => {
+      const layerEl = e.target.closest('.mannequin-layer');
+      if (!layerEl) {
+        if (selectedItemId) {
+          selectedItemId = null;
+          renderStage();
+        }
+        return;
+      }
+      e.preventDefault();
+      const id = layerEl.dataset.layerId;
+      selectedItemId = id;
+      const layer = getLayer(id);
+      if (!layer) return;
+
+      const rect = stage.getBoundingClientRect();
+      dragState = {
+        id,
+        startClientX: e.clientX,
+        startClientY: e.clientY,
+        origX: layer.x,
+        origY: layer.y,
+        rectW: Math.max(1, rect.width),
+        rectH: Math.max(1, rect.height)
+      };
+      try { layerEl.setPointerCapture(e.pointerId); } catch {}
+      renderStage();
+    });
+
+    stage.addEventListener('pointermove', (e) => {
+      if (!dragState) return;
+      const layer = getLayer(dragState.id);
+      if (!layer) return;
+      const dxPct = ((e.clientX - dragState.startClientX) / dragState.rectW) * 100;
+      const dyPct = ((e.clientY - dragState.startClientY) / dragState.rectH) * 100;
+      layer.x = Math.min(96, Math.max(4, dragState.origX + dxPct));
+      layer.y = Math.min(96, Math.max(4, dragState.origY + dyPct));
+
+      const el = stage.querySelector(`.mannequin-layer[data-layer-id="${CSS.escape(dragState.id)}"]`);
+      if (el) {
+        el.style.left = layer.x + '%';
+        el.style.top = layer.y + '%';
+      }
+    });
+
+    const endDrag = () => { dragState = null; };
+    stage.addEventListener('pointerup', endDrag);
+    stage.addEventListener('pointercancel', endDrag);
+
+    // View toggle
+    $('mannequin-view-toggle').addEventListener('click', (e) => {
+      const btn = e.target.closest('.seg-btn');
+      if (!btn) return;
+      if (btn.dataset.mview === 'ai-result' && !aiResultUrl) {
+        app.toast('Primer genera o enganxa (Ctrl+V) un resultat IA al panell de la dreta.');
+        return;
+      }
+      stageView = btn.dataset.mview;
+      renderStage();
+    });
+
+    // Upload personal mannequin photo
+    const triggerPhotoPick = () => $('input-mannequin-photo').click();
+    $('btn-upload-mannequin').addEventListener('click', triggerPhotoPick);
+    $('btn-upload-mannequin-top').addEventListener('click', triggerPhotoPick);
+
+    $('input-mannequin-photo').addEventListener('change', async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      try {
+        const { dataUrl } = await MW.imageStudio.compressImage(file, 1080);
+        const st = app.getState();
+        let savedUrl = dataUrl;
+        try {
+          savedUrl = await MW.storage.saveImageAsset('mannequin_base', dataUrl, 'base');
+        } catch {}
+        st.mannequin = { ...(st.mannequin || { fits: {} }), imageUrl: savedUrl };
+        await app.persist();
+        stageView = 'mannequin';
+        render();
+        app.toast('La teva foto ja és el maniquí!', 'success');
+      } catch (err) {
+        app.toast(err.message || 'No s\'ha pogut carregar la foto.', 'error');
+      } finally {
+        e.target.value = '';
+      }
+    });
+
+    $('btn-clean-mannequin-bg').addEventListener('click', async () => {
+      const st = app.getState();
+      const src = getBaseMannequinSrc();
+      if (!src) return;
+      const btn = $('btn-clean-mannequin-bg');
+      btn.disabled = true;
+      btn.textContent = 'Netejant...';
+      try {
+        let cleaned;
+        try {
+          cleaned = await MW.imageStudio.removeBackgroundAI(src, null, '#EFECE6');
+        } catch {
+          cleaned = await MW.imageStudio.removeBackgroundLocal(src, { tolerance: 34, backdrop: '#EFECE6' });
+        }
+        let savedUrl = cleaned;
+        try {
+          savedUrl = await MW.storage.saveImageAsset('mannequin_base', cleaned, 'base');
+        } catch {}
+        st.mannequin = { ...(st.mannequin || { fits: {} }), imageUrl: savedUrl };
+        await app.persist();
+        render();
+        app.toast('Fons del maniquí netejat!', 'success');
+      } catch (err) {
+        app.toast(err.message || 'No s\'ha pogut netejar el fons.', 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '✨ Netejar fons';
+      }
+    });
+
+    $('btn-reset-mannequin').addEventListener('click', async () => {
+      const st = app.getState();
+      st.mannequin = { ...(st.mannequin || { fits: {} }), imageUrl: '' };
+      await app.persist();
+      render();
+      app.toast('Maniquí per defecte restaurat.');
+    });
+
+    // Random outfit, clear, save, download
+    const autoDress = async () => {
+      const st = app.getState();
+      if (!st.items || st.items.length === 0) {
+        app.toast('Afegeix peces o carrega l\'armari d\'exemple primer.', 'error');
+        return;
+      }
+      const suggestions = MW.outfitEngine.generateLocalOutfits(st.items, {
+        occasion: 'dia-a-dia',
+        weather: 'suau',
+        style: 'casual'
+      });
+      if (suggestions.length > 0) {
+        const pick = suggestions[Math.floor(Math.random() * suggestions.length)];
+        await loadOutfit(pick.itemIds);
+        app.toast('Maniquí vestit amb una combinació del teu armari!', 'success');
+      } else {
+        await loadOutfit(st.items.slice(0, 3).map(i => i.id));
+      }
+    };
+    $('btn-mannequin-random').addEventListener('click', autoDress);
+    $('btn-mannequin-random-top').addEventListener('click', autoDress);
+
+    $('btn-mannequin-clear').addEventListener('click', () => {
+      placed = [];
+      selectedItemId = null;
+      aiResultUrl = '';
+      stageView = 'mannequin';
+      render();
+    });
+
+    $('btn-mannequin-save-look').addEventListener('click', saveLookFromMannequin);
+    $('btn-mannequin-save-top').addEventListener('click', saveLookFromMannequin);
+
+    $('btn-mannequin-download').addEventListener('click', async () => {
+      const url = (stageView === 'ai-result' && aiResultUrl)
+        ? aiResultUrl
+        : await MW.imageStudio.composeMannequinSnapshot(getBaseMannequinSrc(), placed);
+      downloadDataUrl(url, 'mywardrobe-look.png');
+    });
+
+    // Layer inspector controls
+    $('layer-scale').addEventListener('input', (e) => {
+      const layer = selectedItemId ? getLayer(selectedItemId) : null;
+      if (!layer) return;
+      layer.scale = Number(e.target.value);
+      $('layer-scale-val').textContent = layer.scale + '%';
+      renderStage();
+    });
+    $('layer-rotate').addEventListener('input', (e) => {
+      const layer = selectedItemId ? getLayer(selectedItemId) : null;
+      if (!layer) return;
+      layer.rotate = Number(e.target.value);
+      $('layer-rotate-val').textContent = layer.rotate + '°';
+      renderStage();
+    });
+    $('layer-opacity').addEventListener('input', (e) => {
+      const layer = selectedItemId ? getLayer(selectedItemId) : null;
+      if (!layer) return;
+      layer.opacity = Number(e.target.value) / 100;
+      $('layer-opacity-val').textContent = e.target.value + '%';
+      renderStage();
+    });
+    $('btn-layer-front').addEventListener('click', () => {
+      const layer = selectedItemId ? getLayer(selectedItemId) : null;
+      if (!layer) return;
+      const maxZ = placed.reduce((m, p) => Math.max(m, p.z || 10), 10);
+      layer.z = maxZ + 1;
+      renderStage();
+    });
+    $('btn-layer-back').addEventListener('click', () => {
+      const layer = selectedItemId ? getLayer(selectedItemId) : null;
+      if (!layer) return;
+      const minZ = placed.reduce((m, p) => Math.min(m, p.z || 10), 20);
+      layer.z = Math.max(1, minZ - 1);
+      renderStage();
+    });
+    $('btn-layer-save-fit').addEventListener('click', async () => {
+      const layer = selectedItemId ? getLayer(selectedItemId) : null;
+      if (!layer) return;
+      const st = app.getState();
+      st.mannequin = st.mannequin || { imageUrl: '', fits: {} };
+      st.mannequin.fits = st.mannequin.fits || {};
+      st.mannequin.fits[layer.itemId] = {
+        x: layer.x,
+        y: layer.y,
+        scale: layer.scale,
+        rotate: layer.rotate,
+        opacity: layer.opacity,
+        z: layer.z
+      };
+      await app.persist();
+      app.toast('Posició i mida desades per aquesta peça!', 'success');
+    });
+    $('btn-layer-remove').addEventListener('click', () => {
+      if (!selectedItemId) return;
+      placed = placed.filter(p => p.itemId !== selectedItemId);
+      selectedItemId = placed.length ? placed[placed.length - 1].itemId : null;
+      render();
+    });
+
+    // Rack controls
+    $('mannequin-rack-pills').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-rack-cat]');
+      if (!btn) return;
+      rackCategory = btn.dataset.rackCat;
+      renderRack();
+    });
+
+    $('mannequin-rack-grid').addEventListener('click', async (e) => {
+      const equipBtn = e.target.closest('[data-equip-id]');
+      if (equipBtn) {
+        await equipItem(equipBtn.dataset.equipId);
+        return;
+      }
+      const actionBtn = e.target.closest('[data-rack-action]');
+      if (actionBtn) {
+        const act = actionBtn.dataset.rackAction;
+        if (act === 'add') app.openAddModal();
+        if (act === 'sample') await app.loadSampleWardrobe();
+      }
+    });
+
+    // Try-On AI panel
+    $('btn-tryon-copy-prompt').addEventListener('click', async () => {
+      const st = app.getState();
+      const items = placed.map(p => st.items.find(i => i.id === p.itemId)).filter(Boolean);
+      if (items.length === 0) {
+        app.toast('Posa almenys 1 peça al maniquí primer.', 'error');
+        return;
+      }
+      const prompt = MW.aiService.buildChatGPTTryOnPrompt(items, true);
+      try {
+        await navigator.clipboard.writeText(prompt);
+        app.toast('Prompt copiat! Adjunta les imatges a ChatGPT Plus i enganxa\'l.', 'success');
+      } catch {
+        app.toast('No s\'ha pogut copiar al porta-retalls.', 'error');
+      }
+    });
+
+    $('tryon-pack-list').addEventListener('click', (e) => {
+      const chip = e.target.closest('[data-pack-idx]');
+      if (!chip) return;
+      const idx = Number(chip.dataset.packIdx);
+      const st = app.getState();
+      const placedItems = placed.map(p => st.items.find(i => i.id === p.itemId)).filter(Boolean);
+      if (idx === 0) {
+        downloadDataUrl(getBaseMannequinSrc(), '1_maniqui.png');
+      } else {
+        const item = placedItems[idx - 1];
+        if (item) downloadDataUrl(item.imageUrl, `${idx + 1}_${(item.name || 'peca').replace(/[^a-z0-9]/gi, '_')}.png`);
+      }
+    });
+
+    $('btn-tryon-download-pack').addEventListener('click', async () => {
+      const st = app.getState();
+      const placedItems = placed.map(p => st.items.find(i => i.id === p.itemId)).filter(Boolean);
+      downloadDataUrl(getBaseMannequinSrc(), '1_maniqui.png');
+      for (let i = 0; i < placedItems.length; i++) {
+        await new Promise(r => setTimeout(r, 220));
+        downloadDataUrl(placedItems[i].imageUrl, `${i + 2}_peca.png`);
+      }
+      app.toast('Pack d\'imatges descarregat per pujar a ChatGPT!', 'success');
+    });
+
+    $('btn-tryon-paste').addEventListener('click', async () => {
+      try {
+        if (!navigator.clipboard || !navigator.clipboard.read) {
+          app.toast('Fes Ctrl+V directament dins d\'aquesta finestra per enganxar el resultat.');
+          return;
+        }
+        const items = await navigator.clipboard.read();
+        for (const item of items) {
+          const imgType = item.types.find(t => t.startsWith('image/'));
+          if (imgType) {
+            const blob = await item.getType(imgType);
+            await handlePastedImageBlob(blob);
+            return;
+          }
+        }
+        app.toast('No hi ha cap imatge copiada al porta-retalls.', 'error');
+      } catch {
+        app.toast('Fes Ctrl+V directament dins d\'aquesta finestra per enganxar el resultat.');
+      }
+    });
+
+    $('btn-tryon-openai').addEventListener('click', async () => {
+      const st = app.getState();
+      const items = placed.map(p => st.items.find(i => i.id === p.itemId)).filter(Boolean);
+      if (items.length === 0) {
+        app.toast('Posa almenys 1 peça al maniquí primer.', 'error');
+        return;
+      }
+      const btn = $('btn-tryon-openai');
+      btn.disabled = true;
+      btn.textContent = 'Generant Try-On...';
+      try {
+        const resultUrl = await MW.aiService.generateTryOnOpenAI(getBaseMannequinSrc(), items, st.settings);
+        aiResultUrl = resultUrl;
+        stageView = 'ai-result';
+        render();
+        app.toast('Try-On fotorrealista generat amb OpenAI!', 'success');
+      } catch (err) {
+        app.toast(err.message || 'Error generant el Try-On.', 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '✨ Generar Try-On directe (OpenAI API)';
+      }
+    });
+  }
+
+  function init(appBridge) {
+    app = appBridge;
+    bindMannequinEvents();
+    render();
+  }
+
+  MW.mannequin = {
+    init,
+    render,
+    equipItem,
+    loadOutfit,
+    handlePastedImageBlob
+  };
+})(window.MW = window.MW || {});
