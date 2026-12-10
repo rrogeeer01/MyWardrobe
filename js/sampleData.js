@@ -165,7 +165,7 @@
   }
 
   function getDefaultMannequinUrl() {
-    return 'assets/mannequin.png';
+    return 'assets/mannequin.png?v=2';
   }
 
   MW.sampleData = {

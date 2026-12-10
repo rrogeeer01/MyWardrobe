@@ -2,11 +2,11 @@
   'use strict';
 
   const SLOT_DEFAULTS = {
-    outerwear: { x: 50, y: 35, scale: 48, rotate: 0, opacity: 1, z: 30 },
-    top:       { x: 50, y: 35, scale: 44, rotate: 0, opacity: 1, z: 20 },
+    outerwear: { x: 50, y: 34, scale: 50, rotate: 0, opacity: 1, z: 30 },
+    top:       { x: 50, y: 34, scale: 46, rotate: 0, opacity: 1, z: 20 },
     dress:     { x: 50, y: 47, scale: 46, rotate: 0, opacity: 1, z: 22 },
-    bottom:    { x: 50, y: 62, scale: 40, rotate: 0, opacity: 1, z: 15 },
-    shoes:     { x: 50, y: 91, scale: 26, rotate: 0, opacity: 1, z: 25 },
+    bottom:    { x: 50, y: 66, scale: 38, rotate: 0, opacity: 1, z: 15 },
+    shoes:     { x: 50, y: 92, scale: 28, rotate: 0, opacity: 1, z: 25 },
     accessory: { x: 74, y: 20, scale: 20, rotate: 0, opacity: 1, z: 35 }
   };
 
