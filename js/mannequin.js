@@ -109,7 +109,8 @@
 
     const sorted = placed.slice().sort((a, b) => a.z - b.z);
     layersWrap.innerHTML = sorted.map(l => {
-      const sel = l.itemId === selectedItemId ? ' is-selected' : '';
+      const isSel = l.itemId === selectedItemId;
+      const sel = isSel ? ' is-selected' : '';
       const style = [
         `left:${l.x}%`,
         `top:${l.y}%`,
@@ -118,7 +119,21 @@
         `opacity:${l.opacity}`,
         `transform:translate(-50%,-50%) rotate(${l.rotate}deg)`
       ].join(';');
-      return `<img class="mannequin-layer${sel}" data-layer-id="${app.escapeHtml(l.itemId)}" src="${app.escapeHtml(l.cutoutSrc)}" alt="" style="${style}" draggable="false" />`;
+      const controls = isSel ? `
+        <span class="resize-handle rh-nw" data-resize="nw" title="Arrossega per fer gran/petit"></span>
+        <span class="resize-handle rh-ne" data-resize="ne" title="Arrossega per fer gran/petit"></span>
+        <span class="resize-handle rh-sw" data-resize="sw" title="Arrossega per fer gran/petit"></span>
+        <span class="resize-handle rh-se" data-resize="se" title="Arrossega per fer gran/petit"></span>
+        <div class="layer-quick-bar">
+          <button type="button" data-quick-scale="-4" title="Fer més petit">−</button>
+          <button type="button" data-quick-scale="4" title="Fer més gran">+</button>
+          <button type="button" data-quick-remove="1" title="Treure peça">×</button>
+        </div>
+      ` : '';
+      return `<div class="mannequin-layer${sel}" data-layer-id="${app.escapeHtml(l.itemId)}" style="${style}">
+        <img class="mannequin-layer-img" src="${app.escapeHtml(l.cutoutSrc)}" alt="" draggable="false" />
+        ${controls}
+      </div>`;
     }).join('');
 
     syncInspector();
@@ -384,11 +399,39 @@
   }
 
   function bindMannequinEvents() {
-    // Pointer dragging on layers
+    // Pointer dragging & corner resizing on layers
     const stage = $('mannequin-stage');
     let dragState = null;
 
+    stage.addEventListener('click', (e) => {
+      const quickScale = e.target.closest('[data-quick-scale]');
+      if (quickScale) {
+        e.stopPropagation();
+        const layer = selectedItemId ? getLayer(selectedItemId) : null;
+        if (!layer) return;
+        const delta = Number(quickScale.dataset.quickScale) || 0;
+        layer.scale = Math.min(130, Math.max(10, Math.round(layer.scale + delta)));
+        renderStage();
+        return;
+      }
+      const quickRem = e.target.closest('[data-quick-remove]');
+      if (quickRem) {
+        e.stopPropagation();
+        if (!selectedItemId) return;
+        placed = placed.filter(p => p.itemId !== selectedItemId);
+        selectedItemId = placed.length ? placed[placed.length - 1].itemId : null;
+        render();
+      }
+    });
+
     stage.addEventListener('pointerdown', (e) => {
+      if (stageView !== 'mannequin') return;
+      if (e.target.closest('.layer-quick-bar')) {
+        e.stopPropagation();
+        return;
+      }
+
+      const handleEl = e.target.closest('.resize-handle');
       const layerEl = e.target.closest('.mannequin-layer');
       if (!layerEl) {
         if (selectedItemId) {
@@ -397,45 +440,90 @@
         }
         return;
       }
+
       e.preventDefault();
       const id = layerEl.dataset.layerId;
+      const wasSelected = selectedItemId === id;
       selectedItemId = id;
       const layer = getLayer(id);
       if (!layer) return;
 
       const rect = stage.getBoundingClientRect();
-      dragState = {
-        id,
-        startClientX: e.clientX,
-        startClientY: e.clientY,
-        origX: layer.x,
-        origY: layer.y,
-        rectW: Math.max(1, rect.width),
-        rectH: Math.max(1, rect.height)
-      };
-      try { layerEl.setPointerCapture(e.pointerId); } catch {}
-      renderStage();
+      if (handleEl) {
+        const cx = rect.left + (layer.x / 100) * rect.width;
+        const cy = rect.top + (layer.y / 100) * rect.height;
+        dragState = {
+          mode: 'resize',
+          id,
+          cx,
+          cy,
+          startDist: Math.max(12, Math.hypot(e.clientX - cx, e.clientY - cy)),
+          startScale: layer.scale
+        };
+      } else {
+        dragState = {
+          mode: 'move',
+          id,
+          startClientX: e.clientX,
+          startClientY: e.clientY,
+          origX: layer.x,
+          origY: layer.y,
+          rectW: Math.max(1, rect.width),
+          rectH: Math.max(1, rect.height)
+        };
+      }
+
+      try { stage.setPointerCapture(e.pointerId); } catch {}
+      if (!wasSelected) renderStage();
     });
 
     stage.addEventListener('pointermove', (e) => {
       if (!dragState) return;
       const layer = getLayer(dragState.id);
       if (!layer) return;
+      const el = stage.querySelector(`.mannequin-layer[data-layer-id="${CSS.escape(dragState.id)}"]`);
+
+      if (dragState.mode === 'resize') {
+        const curDist = Math.max(8, Math.hypot(e.clientX - dragState.cx, e.clientY - dragState.cy));
+        const nextScale = Math.min(130, Math.max(10, dragState.startScale * (curDist / dragState.startDist)));
+        layer.scale = Math.round(nextScale * 10) / 10;
+        if (el) el.style.width = layer.scale + '%';
+        $('layer-scale').value = String(Math.round(layer.scale));
+        $('layer-scale-val').textContent = Math.round(layer.scale) + '%';
+        return;
+      }
+
       const dxPct = ((e.clientX - dragState.startClientX) / dragState.rectW) * 100;
       const dyPct = ((e.clientY - dragState.startClientY) / dragState.rectH) * 100;
       layer.x = Math.min(96, Math.max(4, dragState.origX + dxPct));
       layer.y = Math.min(96, Math.max(4, dragState.origY + dyPct));
-
-      const el = stage.querySelector(`.mannequin-layer[data-layer-id="${CSS.escape(dragState.id)}"]`);
       if (el) {
         el.style.left = layer.x + '%';
         el.style.top = layer.y + '%';
       }
     });
 
-    const endDrag = () => { dragState = null; };
+    const endDrag = (e) => {
+      if (dragState && e && e.pointerId !== undefined) {
+        try { stage.releasePointerCapture(e.pointerId); } catch {}
+      }
+      dragState = null;
+    };
     stage.addEventListener('pointerup', endDrag);
     stage.addEventListener('pointercancel', endDrag);
+
+    stage.addEventListener('wheel', (e) => {
+      if (stageView !== 'mannequin' || !selectedItemId) return;
+      const layer = getLayer(selectedItemId);
+      if (!layer) return;
+      e.preventDefault();
+      const step = e.deltaY < 0 ? 3 : -3;
+      layer.scale = Math.min(130, Math.max(10, Math.round(layer.scale + step)));
+      const el = stage.querySelector(`.mannequin-layer[data-layer-id="${CSS.escape(selectedItemId)}"]`);
+      if (el) el.style.width = layer.scale + '%';
+      $('layer-scale').value = String(Math.round(layer.scale));
+      $('layer-scale-val').textContent = Math.round(layer.scale) + '%';
+    }, { passive: false });
 
     // View toggle
     $('mannequin-view-toggle').addEventListener('click', (e) => {
