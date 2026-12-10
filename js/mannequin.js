@@ -16,9 +16,25 @@
   let rackCategory = 'all';
   let aiResultUrl = '';
   let stageView = 'mannequin'; // 'mannequin' | 'ai-result'
+  let autoTryOnTimer = null;
   const transparentCache = new Map();
 
   const $ = (id) => document.getElementById(id);
+
+  function getActiveDirectProvider() {
+    const st = app ? app.getState() : { settings: {} };
+    const srv = MW.storage.getServerInfo();
+    const s = st.settings || {};
+    const hasGemini = !!(s.geminiKey || (srv && srv.hasEnvGemini));
+    const hasOpenAI = !!(s.openaiKey || (srv && srv.hasEnvOpenAI && false));
+    // Note: OpenAI /images/edits browser FormData requires client key; server proxy is for JSON endpoints
+    const hasOpenAIDirect = !!s.openaiKey;
+    if (s.aiMode === 'gemini' && hasGemini) return 'gemini';
+    if (s.aiMode === 'openai' && hasOpenAIDirect) return 'openai';
+    if (hasGemini) return 'gemini';
+    if (hasOpenAIDirect) return 'openai';
+    return null;
+  }
 
   function getBaseMannequinSrc() {
     const st = app.getState();
@@ -175,11 +191,17 @@
       </button>
     `).join('');
 
-    const srv = MW.storage.getServerInfo();
-    const hasOpenAI = !!(st.settings && st.settings.openaiKey);
-    const hasGemini = !!((st.settings && st.settings.geminiKey) || (srv && srv.hasEnvGemini));
-    $('btn-tryon-openai').classList.toggle('is-hidden', !hasOpenAI);
-    $('btn-tryon-gemini').classList.toggle('is-hidden', !hasGemini);
+    const provider = getActiveDirectProvider();
+    $('tryon-connected-state').classList.toggle('is-hidden', !provider);
+    $('tryon-setup-state').classList.toggle('is-hidden', !!provider);
+    $('tryon-manual-details').classList.toggle('is-hidden', !!provider);
+
+    const autoBtn = $('btn-tryon-auto');
+    if (autoBtn) {
+      autoBtn.textContent = provider
+        ? '✨ Provar aquesta roba sobre mi (IA)'
+        : '✨ Activar provador automàtic (IA)';
+    }
   }
 
   function render() {
@@ -563,6 +585,14 @@
       const equipBtn = e.target.closest('[data-equip-id]');
       if (equipBtn) {
         await equipItem(equipBtn.dataset.equipId);
+        const chk = $('chk-auto-tryon');
+        if (chk && chk.checked && getActiveDirectProvider() && placed.length > 0) {
+          clearTimeout(autoTryOnTimer);
+          autoTryOnTimer = setTimeout(() => {
+            const p = getActiveDirectProvider();
+            if (p && placed.length > 0) runDirectTryOn(p);
+          }, 700);
+        }
         return;
       }
       const actionBtn = e.target.closest('[data-rack-action]');
@@ -645,13 +675,11 @@
       }
 
       const autoBtn = $('btn-tryon-auto');
-      const gemBtn = $('btn-tryon-gemini');
-      const oaiBtn = $('btn-tryon-openai');
-      const prevAuto = autoBtn.textContent;
+      const runNowBtn = $('btn-tryon-run-now');
+      const loadingEl = $('mannequin-loading');
       autoBtn.disabled = true;
-      gemBtn.disabled = true;
-      oaiBtn.disabled = true;
-      autoBtn.textContent = 'Ajustant la roba al teu cos amb IA...';
+      if (runNowBtn) runNowBtn.disabled = true;
+      loadingEl.classList.remove('is-hidden');
 
       try {
         const resultUrl = provider === 'gemini'
@@ -665,48 +693,66 @@
         app.toast(err.message || 'Error generant el Try-On.', 'error');
       } finally {
         autoBtn.disabled = false;
-        gemBtn.disabled = false;
-        oaiBtn.disabled = false;
-        autoBtn.textContent = prevAuto;
+        if (runNowBtn) runNowBtn.disabled = false;
+        loadingEl.classList.add('is-hidden');
       }
     }
 
     $('btn-tryon-auto').addEventListener('click', async () => {
-      const st = app.getState();
-      const items = placed.map(p => st.items.find(i => i.id === p.itemId)).filter(Boolean);
-      if (items.length === 0) {
-        app.toast('Posa almenys 1 peça de la dreta sobre el maniquí primer.', 'error');
+      const provider = getActiveDirectProvider();
+      if (provider) {
+        await runDirectTryOn(provider);
         return;
       }
-
-      const srv = MW.storage.getServerInfo();
-      const hasGemini = !!((st.settings && st.settings.geminiKey) || (srv && srv.hasEnvGemini));
-      const hasOpenAI = !!(st.settings && st.settings.openaiKey);
-      const mode = (st.settings && st.settings.aiMode) || 'chatgpt-plus';
-
-      if (mode === 'gemini' || (hasGemini && mode !== 'openai')) {
-        await runDirectTryOn('gemini');
-        return;
-      }
-      if (mode === 'openai' || hasOpenAI) {
-        await runDirectTryOn('openai');
-        return;
-      }
-
-      const prompt = MW.aiService.buildChatGPTTryOnPrompt(items, true);
-      try {
-        await navigator.clipboard.writeText(prompt);
-      } catch {}
-
       const panel = $('tryon-panel');
       panel.scrollIntoView({ behavior: 'smooth', block: 'center' });
       panel.classList.add('tryon-highlight');
       setTimeout(() => panel.classList.remove('tryon-highlight'), 2200);
-      app.toast('Prompt Try-On copiat! Baixa les imatges, enganxa-ho a ChatGPT Plus i torna aquí amb Ctrl+V (o posa una Gemini API Key gratuïta a Configuració per fer-ho en 1 clic!).', 'success');
+      $('quick-api-key').focus();
+      app.toast('Enganxa una Gemini o OpenAI API Key aquí a la dreta per fer-ho 100% dins la web!', 'info');
     });
 
-    $('btn-tryon-gemini').addEventListener('click', () => runDirectTryOn('gemini'));
-    $('btn-tryon-openai').addEventListener('click', () => runDirectTryOn('openai'));
+    $('btn-tryon-run-now').addEventListener('click', async () => {
+      const provider = getActiveDirectProvider();
+      if (provider) await runDirectTryOn(provider);
+    });
+
+    $('btn-tryon-open-settings').addEventListener('click', () => app.switchView('settings'));
+
+    $('quick-ai-provider').addEventListener('change', (e) => {
+      const isOpenAI = e.target.value === 'openai';
+      $('quick-ai-link').href = isOpenAI
+        ? 'https://platform.openai.com/api-keys'
+        : 'https://aistudio.google.com/apikey';
+      $('quick-api-key').placeholder = isOpenAI
+        ? 'Enganxa la clau API (sk-...)'
+        : 'Enganxa la clau API (AIza...)';
+    });
+
+    $('btn-quick-connect').addEventListener('click', async () => {
+      const provider = $('quick-ai-provider').value;
+      const key = $('quick-api-key').value.trim();
+      if (!key) {
+        app.toast('Enganxa primer la teva clau API.', 'error');
+        $('quick-api-key').focus();
+        return;
+      }
+      const st = app.getState();
+      const updated = {
+        ...st.settings,
+        aiMode: provider
+      };
+      if (provider === 'gemini') updated.geminiKey = key;
+      else updated.openaiKey = key;
+
+      app.updateSettings(updated);
+      $('quick-api-key').value = '';
+      render();
+      app.toast('IA directa activada! Ara tot es fa dins la web.', 'success');
+      if (placed.length > 0) {
+        await runDirectTryOn(provider);
+      }
+    });
   }
 
   function init(appBridge) {

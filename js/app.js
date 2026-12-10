@@ -293,8 +293,12 @@
       b.classList.toggle('is-active', b.dataset.backdrop === entry.backdrop);
     });
 
-    const hasOpenAI = !!(state.settings.openaiKey || MW.storage.getServerInfo().hasEnvOpenAI);
-    $('btn-catalog-openai').classList.toggle('is-hidden', !hasOpenAI);
+    const srv = MW.storage.getServerInfo();
+    const hasDirectCatalogAI = !!(
+      state.settings.openaiKey || srv.hasEnvOpenAI ||
+      state.settings.geminiKey || srv.hasEnvGemini
+    );
+    $('btn-catalog-ai').classList.toggle('is-hidden', !hasDirectCatalogAI);
 
     // ChatGPT Plus inline bridge in modal
     $('garment-chatgpt-bridge').classList.toggle('is-hidden', state.settings.aiMode !== 'chatgpt-plus');
@@ -397,8 +401,20 @@
     toast(entries.length > 1
       ? `${entries.length} fotos carregades!`
       : (hasComplex
-        ? 'Foto carregada! Fons complex detectat: prova Retall IA o ChatGPT Plus.'
+        ? 'Foto carregada! Fons complex detectat: prova Retall IA o Foto catàleg neta (IA).'
         : 'Foto carregada i retallada en estil catàleg!'), 'success');
+
+    // Auto-analyze first uploaded photo when direct AI API is configured
+    const srv = MW.storage.getServerInfo();
+    const mode = state.settings.aiMode;
+    const canAutoGemini = (mode === 'gemini' || (mode !== 'openai' && (state.settings.geminiKey || srv.hasEnvGemini))) && (state.settings.geminiKey || srv.hasEnvGemini);
+    const canAutoOpenAI = (mode === 'openai' || (!canAutoGemini && (state.settings.openaiKey || srv.hasEnvOpenAI))) && (state.settings.openaiKey || srv.hasEnvOpenAI);
+    if ((mode === 'gemini' && canAutoGemini) || (mode === 'openai' && canAutoOpenAI)) {
+      const targetEntry = currentEntry();
+      if (targetEntry && targetEntry.originalUrl) {
+        runAIAnalyzeCurrent();
+      }
+    }
   }
 
   async function replaceCurrentPhotoFromBlob(blob) {
@@ -1027,24 +1043,35 @@
       }
     });
 
-    $('btn-catalog-openai').addEventListener('click', async () => {
+    $('btn-catalog-ai').addEventListener('click', async () => {
       syncFormToEntry();
       const entry = currentEntry();
       if (!entry) return;
-      const btn = $('btn-catalog-openai');
+      const src = entry.originalUrl || entry.cutoutUrl;
+      if (!src) {
+        toast('Puja primer una foto de la peça.', 'error');
+        return;
+      }
+      const btn = $('btn-catalog-ai');
       btn.disabled = true;
-      btn.textContent = 'Generant...';
+      btn.textContent = 'Generant foto neta...';
       try {
-        const url = await MW.aiService.generateCatalogPhotoOpenAI(entry, state.settings);
+        const srv = MW.storage.getServerInfo();
+        const useGemini = (state.settings.aiMode === 'gemini' && (state.settings.geminiKey || srv.hasEnvGemini)) ||
+          (!(state.settings.openaiKey || srv.hasEnvOpenAI) && (state.settings.geminiKey || srv.hasEnvGemini));
+        const url = useGemini
+          ? await MW.aiService.generateCatalogPhotoGemini(src, entry, state.settings)
+          : await MW.aiService.generateCatalogPhotoOpenAI(src, entry, state.settings);
         entry.cutoutUrl = url;
         entry.viewMode = 'cutout';
+        entry.complexBg = false;
         renderGarmentEditor();
-        toast('Foto d\'estudi generada amb OpenAI!', 'success');
+        toast('Foto de catàleg neta generada amb IA!', 'success');
       } catch (err) {
         toast(err.message || 'Error generant foto de catàleg.', 'error');
       } finally {
         btn.disabled = false;
-        btn.textContent = '🪄 Foto catàleg IA (OpenAI)';
+        btn.textContent = '🪄 Foto catàleg neta (IA)';
       }
     });
 
@@ -1452,6 +1479,11 @@
         switchView,
         renderLookbook,
         escapeHtml,
+        updateSettings: (nextSettings) => {
+          state.settings = MW.storage.saveSettings(nextSettings);
+          renderStats();
+          renderStylistControls();
+        },
         openAddModal: () => openGarmentModal(null),
         loadSampleWardrobe: async () => {
           state.items = MW.sampleData.getSampleItems();

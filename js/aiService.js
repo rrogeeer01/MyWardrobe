@@ -315,10 +315,87 @@
     return Array.isArray(parsed.outfits) ? parsed.outfits : [];
   }
 
-  async function generateCatalogPhotoOpenAI(draft, settings) {
+  function formatImageApiError(rawMsg, fallback) {
+    const msg = rawMsg || fallback;
+    if (/billing|quota|limit|free tier|credit|payment|exceeded/i.test(msg)) {
+      return msg + ' (Nota: la generació d\'imatges requereix tenir facturació activada a l\'API; costa ~0,03 € per imatge)';
+    }
+    return msg;
+  }
+
+  function buildCatalogExtractionPrompt(draft) {
+    const colorsStr = (draft && draft.colors || []).join(', ') || '';
+    const desc = [draft && draft.name, draft && draft.subCategory, colorsStr, draft && draft.material].filter(Boolean).join(', ');
+    return [
+      'Extract ONLY the main clothing garment from this photo' + (desc ? ' (' + desc + ')' : '') + '.',
+      'Completely remove any person, model, face, hands, body, hanger, mirror, or room background.',
+      'Render ONLY the isolated garment as a crisp flat-lay e-commerce product photograph centered on a uniform solid warm off-white alabaster background (#EFECE6), preserving the exact color, fabric texture, logos, and prints, with soft diffused studio lighting.'
+    ].join(' ');
+  }
+
+  async function generateCatalogPhotoGemini(dataUrl, draft, settings) {
     const isLocalServer = MW.storage.getBackendMode() === 'local-files';
-    const colorsStr = (draft.colors || []).join(', ') || 'neutre';
-    const prompt = `Studio e-commerce flat-lay product photography of a single clothing item: ${draft.name || 'garment'}, ${draft.subCategory || ''}, color ${colorsStr}, ${draft.material || ''}. Centered on a clean solid warm off-white stone studio background (#EFECE6), soft diffused studio lighting, no mannequin, no model, crisp fabric texture.`;
+    if (!isLocalServer && (!settings || !settings.geminiKey)) {
+      throw new Error('Cal configurar la Gemini API Key a Configuració.');
+    }
+    const imgData = await urlToInlineBase64(dataUrl);
+    const payload = {
+      model: 'gemini-nano-banana-2.1',
+      input: [
+        { type: 'image', mime_type: imgData.mimeType, data: imgData.data },
+        { type: 'text', text: buildCatalogExtractionPrompt(draft) }
+      ]
+    };
+    let res;
+    if (isLocalServer) {
+      const headers = { 'Content-Type': 'application/json' };
+      if (settings && settings.geminiKey) headers['X-Api-Key'] = settings.geminiKey;
+      res = await fetch('/api/ai/gemini-image', { method: 'POST', headers, body: JSON.stringify(payload) });
+    } else {
+      res = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': settings.geminiKey,
+          'Api-Revision': '2026-05-20'
+        },
+        body: JSON.stringify(payload)
+      });
+    }
+    const json = await res.json();
+    if (!res.ok) {
+      throw new Error(formatImageApiError(json.error && json.error.message, 'Error generant foto de catàleg amb Gemini.'));
+    }
+    const imgOut = extractInteractionImageDataUrl(json);
+    if (!imgOut) throw new Error('Gemini no ha retornat cap imatge.');
+    return imgOut;
+  }
+
+  async function generateCatalogPhotoOpenAI(dataUrl, draft, settings) {
+    const isLocalServer = MW.storage.getBackendMode() === 'local-files';
+    const prompt = buildCatalogExtractionPrompt(draft);
+
+    if (dataUrl && settings && settings.openaiKey) {
+      const form = new FormData();
+      form.append('model', 'gpt-image-1');
+      form.append('prompt', prompt);
+      const blob = await (await fetch(dataUrl)).blob();
+      form.append('image[]', blob, 'garment.png');
+      const res = await fetch('https://api.openai.com/v1/images/edits', {
+        method: 'POST',
+        headers: { 'Authorization': 'Bearer ' + settings.openaiKey },
+        body: form
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        throw new Error(formatImageApiError(json.error && json.error.message, 'Error generant foto de catàleg amb OpenAI.'));
+      }
+      const first = json.data && json.data[0];
+      if (first && first.b64_json) return 'data:image/png;base64,' + first.b64_json;
+      if (first && first.url) return first.url;
+      throw new Error('Resposta inesperada del generador d\'imatges.');
+    }
+
     const payload = {
       model: 'gpt-image-1',
       prompt,
@@ -336,7 +413,7 @@
       res = await fetch('https://api.openai.com/v1/images/generations', { method: 'POST', headers, body: JSON.stringify(payload) });
     }
     const json = await res.json();
-    if (!res.ok) throw new Error((json.error && json.error.message) || 'Error generant foto de catàleg amb OpenAI.');
+    if (!res.ok) throw new Error(formatImageApiError(json.error && json.error.message, 'Error generant foto de catàleg amb OpenAI.'));
     const first = json.data && json.data[0];
     if (first && first.b64_json) {
       return 'data:image/png;base64,' + first.b64_json;
@@ -476,7 +553,7 @@
 
     const json = await res.json();
     if (!res.ok) {
-      throw new Error((json.error && json.error.message) || 'Error generant el Try-On amb Gemini.');
+      throw new Error(formatImageApiError(json.error && json.error.message, 'Error generant el Try-On amb Gemini.'));
     }
     const imgDataUrl = extractInteractionImageDataUrl(json);
     if (!imgDataUrl) {
@@ -512,7 +589,7 @@
     });
     const json = await res.json();
     if (!res.ok) {
-      throw new Error((json.error && json.error.message) || 'Error generant el Try-On amb OpenAI.');
+      throw new Error(formatImageApiError(json.error && json.error.message, 'Error generant el Try-On amb OpenAI.'));
     }
     const first = json.data && json.data[0];
     if (first && first.b64_json) {
@@ -585,6 +662,7 @@
     generateOutfitsWithOpenAI,
     generateOutfitsWithGemini,
     generateCatalogPhotoOpenAI,
+    generateCatalogPhotoGemini,
     generateTryOnOpenAI,
     generateTryOnGemini,
     analyzeLocally,
