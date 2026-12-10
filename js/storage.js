@@ -11,7 +11,7 @@
     openaiKey: '',
     openaiModel: 'gpt-4o-mini',
     geminiKey: '',
-    geminiModel: 'gemini-2.5-flash',
+    geminiModel: 'gemini-3.5-flash-lite',
     theme: 'light'
   };
 
@@ -56,7 +56,11 @@
     try {
       const raw = localStorage.getItem(SETTINGS_KEY);
       if (!raw) return { ...DEFAULT_SETTINGS };
-      return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+      const parsed = { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+      if (parsed.geminiModel === 'gemini-2.5-flash' || parsed.geminiModel === 'gemini-2.5-pro') {
+        parsed.geminiModel = 'gemini-3.5-flash-lite';
+      }
+      return parsed;
     } catch {
       return { ...DEFAULT_SETTINGS };
     }

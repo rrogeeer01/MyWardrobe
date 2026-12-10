@@ -494,7 +494,7 @@ try {
                     Send-JsonObject -Stream $stream -StatusCode 400 -Data @{ error = @{ message = 'JSON invalid' } }
                     continue
                 }
-                $model = if ($parsed.model) { [string]$parsed.model } elseif ($EnvVars.ContainsKey('GEMINI_MODEL') -and $EnvVars['GEMINI_MODEL']) { $EnvVars['GEMINI_MODEL'] } else { 'gemini-2.5-flash' }
+                $model = if ($parsed.model) { [string]$parsed.model } elseif ($EnvVars.ContainsKey('GEMINI_MODEL') -and $EnvVars['GEMINI_MODEL']) { $EnvVars['GEMINI_MODEL'] } else { 'gemini-3.5-flash-lite' }
                 if ($model -notmatch '^[a-zA-Z0-9._-]+$') {
                     Send-JsonObject -Stream $stream -StatusCode 400 -Data @{ error = @{ message = 'Model invalid' } }
                     continue

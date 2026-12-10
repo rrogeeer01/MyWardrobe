@@ -28,7 +28,7 @@ La subscripció de **ChatGPT Plus** (chatgpt.com) no inclou crèdits de l'API d'
 
 1. **Mode ChatGPT Plus (0 € extra · per defecte)**: Botons d'1 clic per copiar el prompt/armari, obrir ChatGPT amb les teves fotos i enganxar el JSON perquè la web renderitzi les fitxes o els outfits visuals.
 2. **OpenAI API (`gpt-4o-mini` / `gpt-4o`)**: Catalogació i generació d'outfits 100% automàtica dins la web (i generador opcional de foto d'estudi amb `gpt-image-1`).
-3. **Gemini API (`gemini-2.5-flash`)**: Alternativa automàtica amb capa gratuïta via Google AI Studio.
+3. **Gemini API (`gemini-3.5-flash-lite`)**: Alternativa automàtica amb capa gratuïta via Google AI Studio.
 4. **Mode Local intel·ligent**: Funciona sense internet ni API, amb detecció de colors i motor propi d'harmonia cromàtica i capes.
 
 ### Configuració opcional amb `.env`

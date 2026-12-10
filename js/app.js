@@ -854,7 +854,7 @@
     $('input-openai-key').value = s.openaiKey || '';
     $('input-openai-model').value = s.openaiModel || 'gpt-4o-mini';
     $('input-gemini-key').value = s.geminiKey || '';
-    $('input-gemini-model').value = s.geminiModel || 'gemini-2.5-flash';
+    $('input-gemini-model').value = s.geminiModel || 'gemini-3.5-flash-lite';
 
     const info = MW.storage.getServerInfo();
     $('env-openai-hint').textContent = info.hasEnvOpenAI ? '✓ Clau detectada al fitxer .env del servidor local.' : 'També la pots definir a .env com a OPENAI_API_KEY.';

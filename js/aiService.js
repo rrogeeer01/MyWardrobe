@@ -219,7 +219,10 @@
 
   async function callGeminiAPI(payload, settings) {
     const isLocalServer = MW.storage.getBackendMode() === 'local-files';
-    const model = settings.geminiModel || 'gemini-2.5-flash';
+    let model = settings.geminiModel || 'gemini-3.5-flash-lite';
+    if (model === 'gemini-2.5-flash' || model === 'gemini-2.5-pro') {
+      model = 'gemini-3.5-flash-lite';
+    }
 
     if (isLocalServer) {
       const headers = { 'Content-Type': 'application/json' };
