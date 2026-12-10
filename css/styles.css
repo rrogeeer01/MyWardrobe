@@ -1879,14 +1879,14 @@ select:focus, input[type="text"]:focus, input[type="password"]:focus, textarea:f
 
 .tryon-options-row {
   display: grid;
-  grid-template-columns: 165px minmax(0, 1fr);
+  grid-template-columns: 1fr;
   gap: 0.5rem;
 }
 
-.tryon-options-row select,
 .tryon-options-row input {
   font-size: 0.82rem;
-  padding: 0.45rem 0.65rem;
+  padding: 0.48rem 0.72rem;
+  width: 100%;
 }
 
 .history-wrap {

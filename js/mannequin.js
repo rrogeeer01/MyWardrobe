@@ -348,7 +348,7 @@
     const { dataUrl } = await MW.imageStudio.compressImage(blob, 1080);
     aiResultUrl = dataUrl;
     stageView = 'ai-result';
-    pushSessionHistory(dataUrl, placed.map(p => p.itemId), $('tryon-scene-select').value, $('tryon-extra-notes').value.trim());
+    pushSessionHistory(dataUrl, placed.map(p => p.itemId), 'studio', $('tryon-extra-notes').value.trim());
     render();
     app.toast('Resultat fotorrealista enganxat! Pots guardar-lo com a Outfit.', 'success');
   }
@@ -378,7 +378,7 @@
       previewUrl: previewDataUrl,
       itemIds,
       isAiResult: !!aiResultUrl,
-      scene: $('tryon-scene-select').value,
+      scene: 'studio',
       stylingNotes: $('tryon-extra-notes').value.trim()
     });
   }
@@ -716,7 +716,7 @@
         return;
       }
 
-      const scene = $('tryon-scene-select').value || 'studio';
+      const scene = 'studio';
       const stylingNotes = $('tryon-extra-notes').value.trim();
 
       const autoBtn = $('btn-tryon-auto');
