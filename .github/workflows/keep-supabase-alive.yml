@@ -41,8 +41,13 @@ jobs:
           fi
 
           BASE_URL="${SUPABASE_URL%/}"
-          curl -fsS "${BASE_URL}/rest/v1/app_health?select=id,status&limit=1" \
-            -H "apikey: ${SUPABASE_ANON_KEY}" \
-            -H "Authorization: Bearer ${SUPABASE_ANON_KEY}"
+          if [[ "$SUPABASE_ANON_KEY" == eyJ* ]]; then
+            curl -fsS "${BASE_URL}/rest/v1/app_health?select=id,status&limit=1" \
+              -H "apikey: ${SUPABASE_ANON_KEY}" \
+              -H "Authorization: Bearer ${SUPABASE_ANON_KEY}"
+          else
+            curl -fsS "${BASE_URL}/rest/v1/app_health?select=id,status&limit=1" \
+              -H "apikey: ${SUPABASE_ANON_KEY}"
+          fi
           echo ""
           echo "Supabase keep-alive ping completat correctament."

@@ -13,34 +13,36 @@ create table if not exists public.user_wardrobes (
 
 alter table public.user_wardrobes enable row level security;
 
+grant select, insert, update, delete on public.user_wardrobes to authenticated;
+
 drop policy if exists "user_wardrobes_select_own" on public.user_wardrobes;
 create policy "user_wardrobes_select_own"
   on public.user_wardrobes
   for select
   to authenticated
-  using (auth.uid() = user_id);
+  using ((select auth.uid()) = user_id);
 
 drop policy if exists "user_wardrobes_insert_own" on public.user_wardrobes;
 create policy "user_wardrobes_insert_own"
   on public.user_wardrobes
   for insert
   to authenticated
-  with check (auth.uid() = user_id);
+  with check ((select auth.uid()) = user_id);
 
 drop policy if exists "user_wardrobes_update_own" on public.user_wardrobes;
 create policy "user_wardrobes_update_own"
   on public.user_wardrobes
   for update
   to authenticated
-  using (auth.uid() = user_id)
-  with check (auth.uid() = user_id);
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
 
 drop policy if exists "user_wardrobes_delete_own" on public.user_wardrobes;
 create policy "user_wardrobes_delete_own"
   on public.user_wardrobes
   for delete
   to authenticated
-  using (auth.uid() = user_id);
+  using ((select auth.uid()) = user_id);
 
 -- 2. Taula lleugera de salut per al keep-alive automàtic (evita la pausa als 7 dies)
 create table if not exists public.app_health (
@@ -54,6 +56,8 @@ values (1, 'ok')
 on conflict (id) do nothing;
 
 alter table public.app_health enable row level security;
+
+grant select on public.app_health to anon, authenticated;
 
 drop policy if exists "app_health_read_all" on public.app_health;
 create policy "app_health_read_all"
@@ -74,7 +78,7 @@ create policy "wardrobe_images_select_own"
   to authenticated
   using (
     bucket_id = 'wardrobe-images'
-    and (storage.foldername(name))[1] = auth.uid()::text
+    and (storage.foldername(name))[1] = (select auth.uid())::text
   );
 
 drop policy if exists "wardrobe_images_insert_own" on storage.objects;
@@ -84,7 +88,7 @@ create policy "wardrobe_images_insert_own"
   to authenticated
   with check (
     bucket_id = 'wardrobe-images'
-    and (storage.foldername(name))[1] = auth.uid()::text
+    and (storage.foldername(name))[1] = (select auth.uid())::text
   );
 
 drop policy if exists "wardrobe_images_update_own" on storage.objects;
@@ -94,11 +98,11 @@ create policy "wardrobe_images_update_own"
   to authenticated
   using (
     bucket_id = 'wardrobe-images'
-    and (storage.foldername(name))[1] = auth.uid()::text
+    and (storage.foldername(name))[1] = (select auth.uid())::text
   )
   with check (
     bucket_id = 'wardrobe-images'
-    and (storage.foldername(name))[1] = auth.uid()::text
+    and (storage.foldername(name))[1] = (select auth.uid())::text
   );
 
 drop policy if exists "wardrobe_images_delete_own" on storage.objects;
@@ -108,5 +112,5 @@ create policy "wardrobe_images_delete_own"
   to authenticated
   using (
     bucket_id = 'wardrobe-images'
-    and (storage.foldername(name))[1] = auth.uid()::text
+    and (storage.foldername(name))[1] = (select auth.uid())::text
   );
