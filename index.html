@@ -129,6 +129,16 @@
               <button type="button" id="btn-layer-remove" class="btn btn-danger btn-xs">Treure</button>
             </div>
             <p class="layer-hint">Arrossega la peça per moure-la o estira la cantonada inferior dreta (⤡) per canviar-ne la mida:</p>
+            <div id="layer-fit-controls" class="layer-fit-controls is-hidden">
+              <div class="layer-fit-group">
+                <span class="layer-fit-label">Fit</span>
+                <div id="layer-fit-pills" class="pill-group sm"></div>
+              </div>
+              <div class="layer-fit-group">
+                <span class="layer-fit-label">Llargada</span>
+                <div id="layer-cropped-pills" class="pill-group sm"></div>
+              </div>
+            </div>
             <div class="layer-sliders">
               <label>
                 <span>Mida: <strong id="layer-scale-val">41%</strong></span>
@@ -660,6 +670,17 @@
               <div class="form-field">
                 <label for="field-subcategory">Tipus concret</label>
                 <input type="text" id="field-subcategory" placeholder="Ex: Samarreta, Texans, Vambes..." />
+              </div>
+            </div>
+
+            <div id="field-fit-group" class="form-row-2">
+              <div class="form-field">
+                <label>Tall / Fit</label>
+                <div id="field-fit-pills" class="pill-group sm"></div>
+              </div>
+              <div class="form-field">
+                <label>Llargada</label>
+                <div id="field-cropped-pills" class="pill-group sm"></div>
               </div>
             </div>
 

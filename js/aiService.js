@@ -73,11 +73,25 @@
     return out.slice(0, 3);
   }
 
+  function normalizeFit(raw) {
+    const val = String(raw || '').toLowerCase().trim();
+    if (/(slim|skinny|cenyit|entallat|fitted|tight)/.test(val)) return 'slim';
+    if (/(oversiz|baggy|ample|folgat|loose|relaxed|boxy)/.test(val)) return 'oversize';
+    return 'normal';
+  }
+
+  function normalizeCropped(raw) {
+    if (raw === true) return true;
+    return /^(true|1|si|sí|yes|crop|cropped|curt)$/i.test(String(raw || '').trim());
+  }
+
   function normalizeGarmentDraft(raw) {
     const validSeasons = MW.SEASONS.map(s => s.id);
     const validStyles = MW.STYLES.map(s => s.id);
     const validOccasions = MW.OCCASIONS.map(s => s.id);
     const warmthNum = Math.min(5, Math.max(1, Math.round(Number(raw.warmth) || 3)));
+    const category = normalizeCategory(raw.category);
+    const hasFit = MW.FIT_CATEGORIES.includes(category);
 
     const seasons = normalizeList(raw.seasons, validSeasons);
     const styles = normalizeList(raw.styles, validStyles);
@@ -85,8 +99,10 @@
 
     return {
       name: String(raw.name || 'Peça de roba').trim(),
-      category: normalizeCategory(raw.category),
+      category,
       subCategory: String(raw.subCategory || '').trim(),
+      fit: hasFit ? normalizeFit(raw.fit) : '',
+      cropped: hasFit ? normalizeCropped(raw.cropped) : false,
       brand: String(raw.brand || '').trim(),
       material: String(raw.material || '').trim(),
       colors: normalizeColors(raw.colors),
@@ -112,6 +128,8 @@
       '  "name": "Nom curt i descriptiu en català (ex: Jersei de punt verd oliva)",',
       '  "category": "top | bottom | outerwear | shoes | dress | accessory",',
       '  "subCategory": "Tipus concret (ex: Samarreta, Texans, Vambes, Americana)",',
+      '  "fit": "slim | normal | oversize (cadena buida si és shoes o accessory)",',
+      '  "cropped": "true si és tall curt/cropped, false si és llargada normal (booleà)",',
       '  "colors": ["1 a 3 colors de la llista: ' + colorList + '"],',
       '  "seasons": ["primavera", "estiu", "tardor", "hivern"],',
       '  "styles": ["casual", "streetwear", "elegant", "minimal", "comfy", "esportiu"],',
@@ -147,6 +165,8 @@
       name: it.name,
       category: it.category,
       subCategory: it.subCategory,
+      fit: MW.FIT_CATEGORIES.includes(it.category) ? (it.fit || 'normal') : '',
+      cropped: MW.FIT_CATEGORIES.includes(it.category) ? !!it.cropped : false,
       colors: it.colors,
       seasons: it.seasons,
       styles: it.styles,
@@ -406,7 +426,28 @@
   function buildChatGPTTryOnPrompt(placedItems, hasUserPhoto, options = {}) {
     const listText = (placedItems || []).map((it, idx) => {
       const cols = (it.colors || []).join(', ');
-      return `- Peça ${idx + 1}: ${it.name} (${MW.CATEGORY_MAP[it.category] || it.category}${cols ? ', color ' + cols : ''}${it.material ? ', ' + it.material : ''})`;
+      const parts = [MW.CATEGORY_MAP[it.category] || it.category];
+      if (cols) parts.push('color ' + cols);
+      if (it.material) parts.push(it.material);
+      if (MW.FIT_CATEGORIES.includes(it.category)) {
+        const fitVal = it.fit || 'normal';
+        let fitText = 'tall NORMAL / REGULAR FIT (caiguda clàssica estàndard, ni cenyit ni ample)';
+        if (fitVal === 'slim') {
+          fitText = 'tall SLIM FIT (ajustat al cos, silueta cenyida i entallada)';
+        } else if (fitVal === 'oversize') {
+          fitText = it.category === 'bottom'
+            ? 'tall OVERSIZE / BAGGY (camals amples i caiguda folgada)'
+            : 'tall OVERSIZE (ample, folgat, espatlles caigudes i volum generós)';
+        }
+        let cropText = 'llargada normal (NO cropped)';
+        if (it.cropped) {
+          if (it.category === 'bottom') cropText = 'LLARGADA CROPPED (curt per sobre del turmell)';
+          else if (it.category === 'dress') cropText = 'LLARGADA CROPPED / CURT';
+          else cropText = 'LLARGADA CROPPED (tall curt per la cintura, acabant a l\'alçada de la cintura/melic, sense baixar pels malucs)';
+        }
+        parts.push(fitText, cropText);
+      }
+      return `- Peça ${idx + 1}: ${it.name} (${parts.join(', ')})`;
     }).join('\n');
 
     const sceneKey = (options && options.scene) || 'studio';
@@ -421,6 +462,7 @@
       '',
       'REGLA CRÍTICA: Si alguna foto de les peces de roba mostra una altra persona/model, cara, mans o fons d\'habitació, IGNORA COMPLETAMENT aquella altra persona i postura, i extreu NOMÉS la peça de roba.',
       'Genera una imatge fotorrealista de cos sencer on la persona REAL de la Imatge 1 porti posades EXACTAMENT aquestes peces de roba combinades juntes, adaptades de manera natural a la seva anatomia, espatlles, braços relaxats i postura.',
+      'Respecta fidelment el tall (slim fit / normal / oversize) i la llargada (cropped o llargada normal) indicats per a cada peça.',
       'Mantingues fidels al 100% la cara real, els cabells, les arracades, la barbeta i les proporcions del cos de la Imatge 1, amb plecs de tela naturals i ombres coherents.',
       'Escenari i il·luminació: ' + sceneLine,
       extraNotes ? ('Detall d\'estil desitjat: ' + extraNotes) : ''
@@ -642,10 +684,17 @@
       ? baseName.charAt(0).toUpperCase() + baseName.slice(1)
       : catLabel + ' ' + colors[0].toLowerCase();
 
+    let fit = 'normal';
+    if (/(oversiz|baggy|ample|loose)/.test(low)) fit = 'oversize';
+    else if (/(slim|skinny|fitted)/.test(low)) fit = 'slim';
+    const cropped = /(crop|cropped)/.test(low);
+
     return normalizeGarmentDraft({
       name: cleanName,
       category,
       subCategory,
+      fit,
+      cropped,
       colors,
       seasons: ['primavera', 'tardor'],
       styles: ['casual'],

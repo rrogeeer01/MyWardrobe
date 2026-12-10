@@ -169,6 +169,16 @@
       const seasonsHtml = (item.seasons || []).slice(0, 2).map(s =>
         `<span class="mini-tag">${escapeHtml(s)}</span>`
       ).join('');
+      const fitTags = [];
+      if (MW.FIT_CATEGORIES.includes(item.category)) {
+        if (item.fit === 'slim' || item.fit === 'oversize') {
+          fitTags.push(`<span class="mini-tag fit-tag">${escapeHtml(MW.FIT_MAP[item.fit])}</span>`);
+        }
+        if (item.cropped) {
+          fitTags.push('<span class="mini-tag fit-tag">Cropped</span>');
+        }
+      }
+      const tagsHtml = fitTags.join('') + seasonsHtml;
       const favClass = item.favorite ? 'garment-fav-btn is-fav' : 'garment-fav-btn';
       const favIcon = item.favorite ? '♥' : '♡';
 
@@ -186,7 +196,7 @@
             </div>
             <div class="garment-title">${escapeHtml(item.name)}</div>
             <div class="garment-sub">${escapeHtml(item.brand || item.subCategory || '')}</div>
-            <div class="tag-row">${seasonsHtml}</div>
+            <div class="tag-row">${tagsHtml}</div>
           </div>
         </article>
       `;
@@ -207,6 +217,8 @@
       brand: '',
       category: 'top',
       subCategory: '',
+      fit: 'normal',
+      cropped: false,
       material: '',
       notes: '',
       warmth: 3,
@@ -234,6 +246,20 @@
   }
 
   function renderFormChips(entry) {
+    const hasFit = MW.FIT_CATEGORIES.includes(entry.category);
+    $('field-fit-group').classList.toggle('is-hidden', !hasFit);
+    if (hasFit) {
+      const activeFit = entry.fit || 'normal';
+      $('field-fit-pills').innerHTML = MW.FITS.map(f => {
+        const active = activeFit === f.id ? ' is-active' : '';
+        return `<button type="button" class="pill${active}" data-fit="${f.id}">${escapeHtml(f.label)}</button>`;
+      }).join('');
+      $('field-cropped-pills').innerHTML = [
+        { val: 'false', label: 'Normal', isAct: !entry.cropped },
+        { val: 'true', label: 'Cropped', isAct: !!entry.cropped }
+      ].map(o => `<button type="button" class="pill${o.isAct ? ' is-active' : ''}" data-cropped="${o.val}">${o.label}</button>`).join('');
+    }
+
     $('field-colors-picker').innerHTML = MW.COLOR_PALETTE.map(c => {
       const active = entry.colors.includes(c.name) ? ' is-active' : '';
       return `<button type="button" class="color-chip${active}" data-color="${escapeHtml(c.name)}">
@@ -337,6 +363,9 @@
       entry.brand = itemToEdit.brand || '';
       entry.category = itemToEdit.category || 'top';
       entry.subCategory = itemToEdit.subCategory || '';
+      const hasFit = MW.FIT_CATEGORIES.includes(entry.category);
+      entry.fit = hasFit ? (itemToEdit.fit || 'normal') : '';
+      entry.cropped = hasFit ? !!itemToEdit.cropped : false;
       entry.material = itemToEdit.material || '';
       entry.notes = itemToEdit.notes || '';
       entry.warmth = itemToEdit.warmth || 3;
@@ -546,6 +575,8 @@
     entry.name = norm.name;
     entry.category = norm.category;
     entry.subCategory = norm.subCategory;
+    entry.fit = norm.fit;
+    entry.cropped = norm.cropped;
     entry.brand = norm.brand;
     entry.material = norm.material;
     entry.colors = norm.colors;
@@ -594,12 +625,15 @@
     }
 
     const existing = state.editor.editingId ? state.items.find(i => i.id === state.editor.editingId) : null;
+    const hasFit = MW.FIT_CATEGORIES.includes(entry.category);
     const itemObj = {
       id: itemId,
       name: entry.name,
       brand: entry.brand,
       category: entry.category,
       subCategory: entry.subCategory,
+      fit: hasFit ? (entry.fit || 'normal') : '',
+      cropped: hasFit ? !!entry.cropped : false,
       material: entry.material,
       colors: entry.colors,
       seasons: entry.seasons,
@@ -657,6 +691,10 @@
       MW.CATEGORY_MAP[item.category] || item.category,
       MW.WARMTH_LABELS[item.warmth || 3]
     ];
+    if (MW.FIT_CATEGORIES.includes(item.category)) {
+      badges.push('Fit: ' + (MW.FIT_MAP[item.fit || 'normal'] || 'Normal'));
+      if (item.cropped) badges.push('Cropped');
+    }
     $('detail-badges').innerHTML = badges.map(b => `<span class="badge">${escapeHtml(b)}</span>`).join('');
 
     $('detail-colors').innerHTML = (item.colors || []).map(c =>
@@ -1299,6 +1337,32 @@
     });
 
     // Form interactive chips
+    $('field-category').addEventListener('change', (e) => {
+      const entry = currentEntry();
+      if (!entry) return;
+      entry.category = e.target.value;
+      const hasFit = MW.FIT_CATEGORIES.includes(entry.category);
+      entry.fit = hasFit ? (entry.fit || 'normal') : '';
+      if (!hasFit) entry.cropped = false;
+      renderFormChips(entry);
+    });
+
+    $('field-fit-pills').addEventListener('click', (e) => {
+      const btn = e.target.closest('.pill');
+      const entry = currentEntry();
+      if (!btn || !entry) return;
+      entry.fit = btn.dataset.fit;
+      renderFormChips(entry);
+    });
+
+    $('field-cropped-pills').addEventListener('click', (e) => {
+      const btn = e.target.closest('.pill');
+      const entry = currentEntry();
+      if (!btn || !entry) return;
+      entry.cropped = (btn.dataset.cropped === 'true');
+      renderFormChips(entry);
+    });
+
     $('field-colors-picker').addEventListener('click', (e) => {
       const btn = e.target.closest('.color-chip');
       const entry = currentEntry();
@@ -1848,6 +1912,7 @@
         toast,
         switchView,
         renderLookbook,
+        renderWardrobe,
         escapeHtml,
         updateSettings: (nextSettings) => {
           state.settings = MW.storage.saveSettings(nextSettings);

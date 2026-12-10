@@ -70,6 +70,23 @@
     const item = st.items.find(i => i.id === layer.itemId);
     box.classList.remove('is-hidden');
     $('layer-selected-name').textContent = item ? item.name : 'Peça seleccionada';
+
+    const fitBox = $('layer-fit-controls');
+    const hasFit = !!(item && MW.FIT_CATEGORIES.includes(item.category));
+    fitBox.classList.toggle('is-hidden', !hasFit);
+    if (hasFit) {
+      const activeFit = item.fit || 'normal';
+      $('layer-fit-pills').innerHTML = MW.FITS.map(f =>
+        `<button type="button" class="pill${activeFit === f.id ? ' is-active' : ''}" data-layer-fit="${f.id}">${app.escapeHtml(f.label)}</button>`
+      ).join('');
+      $('layer-cropped-pills').innerHTML = [
+        { val: 'false', label: 'Normal', isAct: !item.cropped },
+        { val: 'true', label: 'Cropped', isAct: !!item.cropped }
+      ].map(o =>
+        `<button type="button" class="pill${o.isAct ? ' is-active' : ''}" data-layer-cropped="${o.val}">${o.label}</button>`
+      ).join('');
+    }
+
     $('layer-scale').value = String(Math.round(layer.scale));
     $('layer-scale-val').textContent = Math.round(layer.scale) + '%';
     $('layer-rotate').value = String(Math.round(layer.rotate));
@@ -223,13 +240,24 @@
       return;
     }
     tray.classList.remove('is-hidden');
-    tray.innerHTML = items.map(it => `
+    tray.innerHTML = items.map(it => {
+      const fitParts = [];
+      if (MW.FIT_CATEGORIES.includes(it.category)) {
+        if (it.fit === 'slim' || it.fit === 'oversize') fitParts.push(MW.FIT_MAP[it.fit]);
+        if (it.cropped) fitParts.push('Cropped');
+      }
+      const fitSuffix = fitParts.length
+        ? `<small class="selected-chip-fit">· ${app.escapeHtml(fitParts.join(', '))}</small>`
+        : '';
+      return `
       <span class="selected-chip">
         <img src="${app.escapeHtml(it.imageUrl)}" alt="" />
         <span>${app.escapeHtml(it.name)}</span>
+        ${fitSuffix}
         <button type="button" data-unequip-id="${app.escapeHtml(it.id)}" title="Treure peça">×</button>
       </span>
-    `).join('');
+    `;
+    }).join('');
   }
 
   function renderResultBar() {
@@ -650,6 +678,30 @@
     });
 
     // Layer inspector controls
+    $('layer-fit-pills').addEventListener('click', async (e) => {
+      const btn = e.target.closest('[data-layer-fit]');
+      if (!btn || !selectedItemId) return;
+      const st = app.getState();
+      const item = st.items.find(i => i.id === selectedItemId);
+      if (!item || !MW.FIT_CATEGORIES.includes(item.category)) return;
+      item.fit = btn.dataset.layerFit;
+      await app.persist();
+      syncInspector();
+      renderSelectedTray();
+      if (app.renderWardrobe) app.renderWardrobe();
+    });
+    $('layer-cropped-pills').addEventListener('click', async (e) => {
+      const btn = e.target.closest('[data-layer-cropped]');
+      if (!btn || !selectedItemId) return;
+      const st = app.getState();
+      const item = st.items.find(i => i.id === selectedItemId);
+      if (!item || !MW.FIT_CATEGORIES.includes(item.category)) return;
+      item.cropped = (btn.dataset.layerCropped === 'true');
+      await app.persist();
+      syncInspector();
+      renderSelectedTray();
+      if (app.renderWardrobe) app.renderWardrobe();
+    });
     $('layer-scale').addEventListener('input', (e) => {
       const layer = selectedItemId ? getLayer(selectedItemId) : null;
       if (!layer) return;

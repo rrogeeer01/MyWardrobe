@@ -12,6 +12,15 @@
 
   MW.CATEGORY_MAP = Object.fromEntries(MW.CATEGORIES.map(c => [c.id, c.label]));
 
+  MW.FITS = [
+    { id: 'slim', label: 'Slim fit' },
+    { id: 'normal', label: 'Normal' },
+    { id: 'oversize', label: 'Oversize' }
+  ];
+
+  MW.FIT_MAP = Object.fromEntries(MW.FITS.map(f => [f.id, f.label]));
+  MW.FIT_CATEGORIES = ['top', 'bottom', 'outerwear', 'dress'];
+
   MW.SEASONS = [
     { id: 'primavera', label: 'Primavera' },
     { id: 'estiu', label: 'Estiu' },
