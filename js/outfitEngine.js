@@ -72,7 +72,7 @@
     const hero = prefs.heroItemId ? items.find(i => i.id === prefs.heroItemId) : null;
 
     const byCat = {
-      top: items.filter(i => i.category === 'top'),
+      top: items.filter(i => i.category === 'top' || i.category === 'tshirt'),
       bottom: items.filter(i => i.category === 'bottom'),
       outerwear: items.filter(i => i.category === 'outerwear'),
       shoes: items.filter(i => i.category === 'shoes'),
@@ -114,7 +114,7 @@
         const dress = pickBestPartner(poolFor('dress'), chosen, prefs, weatherSpec, usedInRun);
         if (dress) { chosen.push(dress); usedInRun.add(dress.id); }
       } else if (!hasDress) {
-        if (!chosen.some(i => i.category === 'top')) {
+        if (!chosen.some(i => i.category === 'top' || i.category === 'tshirt')) {
           const top = pickBestPartner(poolFor('top'), chosen, prefs, weatherSpec, usedInRun);
           if (top) { chosen.push(top); usedInRun.add(top.id); }
         }

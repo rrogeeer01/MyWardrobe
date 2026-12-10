@@ -2,11 +2,12 @@
   'use strict';
 
   MW.CATEGORIES = [
+    { id: 'tshirt', label: 'Camisetes', short: 'Camiseta' },
     { id: 'top', label: 'Parts de dalt', short: 'Dalt' },
     { id: 'bottom', label: 'Parts de baix', short: 'Baix' },
     { id: 'outerwear', label: 'Abrics i jaquetes', short: 'Abric' },
     { id: 'shoes', label: 'Calçat', short: 'Calçat' },
-    { id: 'dress', label: 'Vestits i conjunts', short: 'Vestit' },
+    { id: 'dress', label: 'Conjunts', short: 'Conjunt' },
     { id: 'accessory', label: 'Accessoris', short: 'Accessori' }
   ];
 
@@ -19,7 +20,7 @@
   ];
 
   MW.FIT_MAP = Object.fromEntries(MW.FITS.map(f => [f.id, f.label]));
-  MW.FIT_CATEGORIES = ['top', 'bottom', 'outerwear', 'dress'];
+  MW.FIT_CATEGORIES = ['tshirt', 'top', 'bottom', 'outerwear', 'dress'];
 
   MW.SEASONS = [
     { id: 'primavera', label: 'Primavera' },

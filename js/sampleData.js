@@ -16,7 +16,7 @@
       {
         id: 'sample_tshirt_white',
         name: 'Samarreta bàsica blanca',
-        category: 'top',
+        category: 'tshirt',
         subCategory: 'Samarreta',
         brand: 'Uniqlo',
         material: 'Cotó orgànic',

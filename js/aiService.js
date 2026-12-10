@@ -34,11 +34,12 @@
   function normalizeCategory(raw) {
     const val = String(raw || '').toLowerCase().trim();
     if (MW.CATEGORY_MAP[val]) return val;
-    if (/(samarreta|camisa|jersei|dessuadora|top|polo|brusa|shirt|sweater|hoodie)/.test(val)) return 'top';
+    if (/(camiseta|samarreta|t-shirt|tshirt|tee|polo|tirants|tank)/.test(val)) return 'tshirt';
+    if (/(camisa|jersei|dessuadora|top|brusa|shirt|sweater|hoodie)/.test(val)) return 'top';
     if (/(pantal|texan|faldilla|bermuda|short|jeans|trouser|skirt)/.test(val)) return 'bottom';
     if (/(abric|jaqueta|cazadora|gavardina|americana|blazer|coat|jacket)/.test(val)) return 'outerwear';
     if (/(sabata|vamba|bota|sandàlia|calçat|sabatilla|shoe|sneaker|boot)/.test(val)) return 'shoes';
-    if (/(vestit|conjunt|mono|granota|dress|jumpsuit)/.test(val)) return 'dress';
+    if (/(conjunt|xandall|tracksuit|vestit|mono|granota|dress|jumpsuit)/.test(val)) return 'dress';
     if (/(bossa|gorra|bufanda|cinturó|ulleres|rellotge|accessori|bag|hat|belt)/.test(val)) return 'accessory';
     return 'top';
   }
@@ -126,7 +127,7 @@
       'Camps exactes de cada objecte:',
       '{',
       '  "name": "Nom curt i descriptiu en català (ex: Jersei de punt verd oliva)",',
-      '  "category": "top | bottom | outerwear | shoes | dress | accessory",',
+      '  "category": "tshirt | top | bottom | outerwear | shoes | dress | accessory (tshirt=camisetes/samarretes, top=dessuadores/jerseis/camises, dress=conjunts)",',
       '  "subCategory": "Tipus concret (ex: Samarreta, Texans, Vambes, Americana)",',
       '  "fit": "slim | normal | oversize (cadena buida si és shoes o accessory)",',
       '  "cropped": "true si és tall curt/cropped, false si és llargada normal (booleà)",',
@@ -673,9 +674,10 @@
     if (/(texan|pantal|jean|faldilla|short)/.test(low)) { category = 'bottom'; subCategory = 'Pantaló'; }
     else if (/(abric|jaqueta|cazadora|coat|jacket|blazer)/.test(low)) { category = 'outerwear'; subCategory = 'Jaqueta'; }
     else if (/(vamba|sabata|bota|sneaker|shoe|boot)/.test(low)) { category = 'shoes'; subCategory = 'Calçat'; }
-    else if (/(vestit|dress|conjunt)/.test(low)) { category = 'dress'; subCategory = 'Vestit'; }
+    else if (/(camiseta|samarreta|tshirt|t-shirt|tee|polo)/.test(low)) { category = 'tshirt'; subCategory = 'Camiseta'; }
+    else if (/(vestit|dress|conjunt|xandall|tracksuit)/.test(low)) { category = 'dress'; subCategory = 'Conjunt'; }
     else if (/(bossa|gorra|cintur|bufanda|bag|hat)/.test(low)) { category = 'accessory'; subCategory = 'Accessori'; }
-    else if (/(jersei|dessuadora|camisa|samarreta|shirt|hoodie)/.test(low)) { category = 'top'; subCategory = 'Part de dalt'; }
+    else if (/(jersei|dessuadora|camisa|shirt|hoodie)/.test(low)) { category = 'top'; subCategory = 'Part de dalt'; }
 
     const catLabel = subCategory || (MW.CATEGORY_MAP[category] || 'Peça');
     const isGenericFile = !baseName || baseName.length <= 2 || /^\d+$/.test(baseName) ||
