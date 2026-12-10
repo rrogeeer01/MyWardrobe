@@ -458,37 +458,86 @@
 
       let uniform = false;
       let sr = 0, sg = 0, sb = 0;
-      if (opaque.length > 0) {
-        for (const [r, g, b] of opaque) { sr += r; sg += g; sb += b; }
-        sr /= opaque.length; sg /= opaque.length; sb /= opaque.length;
-        let totalD = 0;
-        for (const [r, g, b] of opaque) totalD += colorDist(r, g, b, sr, sg, sb);
-        uniform = (totalD / opaque.length) < 42;
+      let trimmedMeanDist = 999;
+      if (opaque.length >= 8) {
+        const rs = opaque.map(c => c[0]).sort((a, b) => a - b);
+        const gs = opaque.map(c => c[1]).sort((a, b) => a - b);
+        const bs = opaque.map(c => c[2]).sort((a, b) => a - b);
+        const mid = Math.floor(opaque.length / 2);
+        sr = rs[mid];
+        sg = gs[mid];
+        sb = bs[mid];
+
+        const dists = opaque.map(([r, g, b]) => colorDist(r, g, b, sr, sg, sb)).sort((a, b) => a - b);
+        const keep = Math.max(1, Math.floor(dists.length * 0.75));
+        let sumD = 0;
+        for (let i = 0; i < keep; i++) sumD += dists[i];
+        trimmedMeanDist = sumD / keep;
+
+        let closeCount = 0;
+        for (let i = 0; i < dists.length; i++) {
+          if (dists[i] <= 18) closeCount++;
+        }
+        uniform = trimmedMeanDist < 22 && (closeCount / opaque.length) >= 0.6;
       }
 
       if (uniform) {
-        const tol = 32;
-        const tolSq = tol * tol;
+        let maxCh = 13;
+        let maxDistSq = 18 * 18;
+        let maxWarmthDiff = 9;
+        let maxLocalStep = 14;
+
+        if (trimmedMeanDist < 3.5) {
+          maxCh = 6;
+          maxDistSq = 9 * 9;
+          maxWarmthDiff = 5;
+          maxLocalStep = 10;
+        } else if (trimmedMeanDist < 10) {
+          maxCh = 9;
+          maxDistSq = 13 * 13;
+          maxWarmthDiff = 6;
+          maxLocalStep = 12;
+        }
+
+        const bgWarmthRG = sr - sg;
+        const bgWarmthRB = sr - sb;
+        const matchesBg = (r, g, b) => {
+          if (Math.abs(r - sr) > maxCh || Math.abs(g - sg) > maxCh || Math.abs(b - sb) > maxCh) return false;
+          const dr = r - sr;
+          const dg = g - sg;
+          const db = b - sb;
+          if (dr * dr + dg * dg + db * db > maxDistSq) return false;
+          if (Math.abs((r - b) - bgWarmthRB) > maxWarmthDiff) return false;
+          if (Math.abs((r - g) - bgWarmthRG) > maxWarmthDiff) return false;
+          return true;
+        };
+
         const visited = new Uint8Array(totalPixels);
         const isBg = new Uint8Array(totalPixels);
         const queue = new Int32Array(totalPixels);
         let qHead = 0, qTail = 0;
+        let bgCount = 0;
 
-        const seeds = [
-          [0, 0], [w - 1, 0], [0, h - 1], [w - 1, h - 1],
-          [Math.floor(w / 2), 0], [Math.floor(w / 2), h - 1],
-          [0, Math.floor(h / 2)], [w - 1, Math.floor(h / 2)]
-        ];
-        for (const [sx, sy] of seeds) {
+        const trySeed = (sx, sy) => {
           const pos = sy * w + sx;
-          if (!visited[pos]) {
-            const idx = pos * 4;
-            if (colorDist(data[idx], data[idx + 1], data[idx + 2], sr, sg, sb) <= tol * 1.5) {
-              visited[pos] = 1;
-              isBg[pos] = 1;
-              queue[qTail++] = pos;
-            }
+          if (visited[pos]) return;
+          const idx = pos * 4;
+          if (data[idx + 3] < 40) return;
+          if (matchesBg(data[idx], data[idx + 1], data[idx + 2])) {
+            visited[pos] = 1;
+            isBg[pos] = 1;
+            queue[qTail++] = pos;
+            bgCount++;
           }
+        };
+
+        for (let x = 0; x < w; x++) {
+          trySeed(x, 0);
+          trySeed(x, h - 1);
+        }
+        for (let y = 1; y < h - 1; y++) {
+          trySeed(0, y);
+          trySeed(w - 1, y);
         }
 
         while (qHead < qTail) {
@@ -509,32 +558,34 @@
             if (visited[nPos]) continue;
             const nIdx = nPos * 4;
             const nr = data[nIdx], ng = data[nIdx + 1], nb = data[nIdx + 2];
-            const distBgSq = (nr - sr) * (nr - sr) + (ng - sg) * (ng - sg) + (nb - sb) * (nb - sb);
-            const distLocalSq = (nr - pr) * (nr - pr) + (ng - pg) * (ng - pg) + (nb - pb) * (nb - pb);
-            if (distBgSq <= tolSq * 1.4 || (distLocalSq <= tolSq * 0.45 && distBgSq <= tolSq * 2.5)) {
+            if (Math.abs(nr - pr) + Math.abs(ng - pg) + Math.abs(nb - pb) > maxLocalStep) continue;
+            if (matchesBg(nr, ng, nb)) {
               visited[nPos] = 1;
               isBg[nPos] = 1;
               queue[qTail++] = nPos;
+              bgCount++;
             }
           }
         }
 
-        for (let y = 0; y < h; y++) {
-          for (let x = 0; x < w; x++) {
-            const pos = y * w + x;
-            if (isBg[pos]) {
-              data[pos * 4 + 3] = 0;
-            } else {
-              let bgN = 0;
-              if (x > 0 && isBg[pos - 1]) bgN++;
-              if (x < w - 1 && isBg[pos + 1]) bgN++;
-              if (y > 0 && isBg[pos - w]) bgN++;
-              if (y < h - 1 && isBg[pos + w]) bgN++;
-              if (bgN > 0) data[pos * 4 + 3] = Math.max(70, 255 - bgN * 45);
+        if (bgCount > 0 && (bgCount / totalPixels) <= 0.92) {
+          for (let y = 0; y < h; y++) {
+            for (let x = 0; x < w; x++) {
+              const pos = y * w + x;
+              if (isBg[pos]) {
+                data[pos * 4 + 3] = 0;
+              } else {
+                let bgN = 0;
+                if (x > 0 && isBg[pos - 1]) bgN++;
+                if (x < w - 1 && isBg[pos + 1]) bgN++;
+                if (y > 0 && isBg[pos - w]) bgN++;
+                if (y < h - 1 && isBg[pos + w]) bgN++;
+                if (bgN > 0) data[pos * 4 + 3] = Math.max(120, 255 - bgN * 35);
+              }
             }
           }
+          ctx.putImageData(imageData, 0, 0);
         }
-        ctx.putImageData(imageData, 0, 0);
       }
     }
 
