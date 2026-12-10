@@ -80,6 +80,9 @@
             <img id="mannequin-ai-result-img" class="mannequin-ai-result is-hidden" src="" alt="Resultat Try-On amb IA" />
           </div>
 
+          <button type="button" id="btn-tryon-auto" class="btn btn-primary btn-full">✨ Ajustar roba real al cos (IA)</button>
+          <p id="mannequin-2d-tip" class="mannequin-tip">La vista 2D és un esbós ràpid. Prem <strong>Ajustar roba real al cos (IA)</strong> perquè la roba s'adapti al teu cos, braços i postura (fins i tot si la foto de la peça porta un altre model!).</p>
+
           <input type="file" id="input-mannequin-photo" accept="image/*" hidden />
 
           <div class="mannequin-stage-actions">
@@ -142,6 +145,7 @@
               <button type="button" id="btn-tryon-download-pack" class="btn btn-outline btn-sm">⬇ Descarregar imatges</button>
               <a href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-sm">Obrir ChatGPT ↗</a>
               <button type="button" id="btn-tryon-paste" class="btn btn-outline btn-sm">📋 Enganxar resultat (Ctrl+V)</button>
+              <button type="button" id="btn-tryon-gemini" class="btn btn-primary btn-sm is-hidden">✨ Generar Try-On directe (Gemini IA)</button>
               <button type="button" id="btn-tryon-openai" class="btn btn-primary btn-sm is-hidden">✨ Generar Try-On directe (OpenAI API)</button>
             </div>
           </div>

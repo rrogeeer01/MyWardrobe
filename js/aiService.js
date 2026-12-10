@@ -357,9 +357,132 @@
         : 'Adjunto la imatge base del maniquí (Imatge 1) i les fotos de les peces de roba del meu armari:',
       listText || '- Peces adjuntes',
       '',
-      'Genera una imatge fotorrealista de cos sencer on la persona de la Imatge 1 porti posades EXACTAMENT aquestes peces de roba combinades juntes.',
-      'Mantingues fidels la cara real, el pentinat, les proporcions del cos i la postura de la Imatge 1, amb plecs de tela naturals, ombres coherents i il·luminació neta d\'estudi.'
+      'REGLA CRÍTICA: Si alguna foto de les peces de roba mostra una altra persona/model, cara, mans o fons d\'habitació, IGNORA COMPLETAMENT aquella altra persona i postura, i extreu NOMÉS la peça de roba.',
+      'Genera una imatge fotorrealista de cos sencer on la persona REAL de la Imatge 1 porti posades EXACTAMENT aquestes peces de roba combinades juntes, adaptades de manera natural a la seva anatomia, espatlles, braços relaxats i postura.',
+      'Mantingues fidels al 100% la cara real, els cabells, les arracades, la barbeta, les proporcions del cos i el fons llis d\'estudi (#EFECE6) de la Imatge 1, amb plecs de tela naturals i ombres coherents.'
     ].join('\n');
+  }
+
+  async function urlToInlineBase64(src) {
+    let dataUrl = src;
+    if (!src.startsWith('data:')) {
+      const res = await fetch(src);
+      const blob = await res.blob();
+      dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onloadend = () => resolve(reader.result);
+        reader.onerror = () => reject(new Error('Error convertint imatge a base64.'));
+        reader.readAsDataURL(blob);
+      });
+    }
+    const m = dataUrl.match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
+    if (m && m[1] !== 'image/svg+xml') {
+      return { mimeType: m[1], data: m[2] };
+    }
+    // Convert non-base64 (e.g. SVG) to PNG via offscreen canvas
+    const img = await new Promise((resolve, reject) => {
+      const im = new Image();
+      im.crossOrigin = 'anonymous';
+      im.onload = () => resolve(im);
+      im.onerror = () => reject(new Error('No s\'ha pogut carregar la imatge per a Gemini.'));
+      im.src = dataUrl;
+    });
+    const canvas = document.createElement('canvas');
+    canvas.width = img.naturalWidth || img.width || 512;
+    canvas.height = img.naturalHeight || img.height || 512;
+    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+    const pngUrl = canvas.toDataURL('image/png');
+    const pm = pngUrl.match(/^data:(image\/png);base64,(.+)$/);
+    return { mimeType: 'image/png', data: pm[2] };
+  }
+
+  function extractInteractionImageDataUrl(json) {
+    if (!json || typeof json !== 'object') return '';
+    if (json.output_image && json.output_image.data) {
+      const mime = json.output_image.mime_type || 'image/png';
+      return 'data:' + mime + ';base64,' + json.output_image.data;
+    }
+    const scanBlocks = (blocks) => {
+      if (!Array.isArray(blocks)) return '';
+      for (const b of blocks) {
+        if (!b || typeof b !== 'object') continue;
+        if (b.type === 'image' && b.data) {
+          return 'data:' + (b.mime_type || 'image/png') + ';base64,' + b.data;
+        }
+        if (b.imageContent && b.imageContent.data) {
+          return 'data:' + (b.imageContent.mimeType || 'image/png') + ';base64,' + b.imageContent.data;
+        }
+        if (b.inlineData && b.inlineData.data) {
+          return 'data:' + (b.inlineData.mimeType || 'image/png') + ';base64,' + b.inlineData.data;
+        }
+      }
+      return '';
+    };
+    const fromOutputs = scanBlocks(json.outputs);
+    if (fromOutputs) return fromOutputs;
+    if (Array.isArray(json.steps)) {
+      for (const st of json.steps) {
+        const c = (st && st.modelOutputStep && st.modelOutputStep.content) || (st && st.content);
+        const found = scanBlocks(c);
+        if (found) return found;
+      }
+    }
+    return '';
+  }
+
+  async function generateTryOnGemini(mannequinSrc, placedItems, settings) {
+    const isLocalServer = MW.storage.getBackendMode() === 'local-files';
+    if (!isLocalServer && (!settings || !settings.geminiKey)) {
+      throw new Error('Per generar el Try-On directe amb Gemini cal configurar la Gemini API Key a Configuració.');
+    }
+
+    const input = [];
+    const manImg = await urlToInlineBase64(mannequinSrc);
+    input.push({ type: 'image', mime_type: manImg.mimeType, data: manImg.data });
+
+    for (const item of (placedItems || [])) {
+      if (!item || !item.imageUrl) continue;
+      const gImg = await urlToInlineBase64(item.imageUrl);
+      input.push({ type: 'image', mime_type: gImg.mimeType, data: gImg.data });
+    }
+
+    input.push({ type: 'text', text: buildChatGPTTryOnPrompt(placedItems, true) });
+
+    const payload = {
+      model: 'gemini-nano-banana-2.1',
+      input
+    };
+
+    let res;
+    if (isLocalServer) {
+      const headers = { 'Content-Type': 'application/json' };
+      if (settings && settings.geminiKey) headers['X-Api-Key'] = settings.geminiKey;
+      res = await fetch('/api/ai/gemini-image', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(payload)
+      });
+    } else {
+      res = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': settings.geminiKey,
+          'Api-Revision': '2026-05-20'
+        },
+        body: JSON.stringify(payload)
+      });
+    }
+
+    const json = await res.json();
+    if (!res.ok) {
+      throw new Error((json.error && json.error.message) || 'Error generant el Try-On amb Gemini.');
+    }
+    const imgDataUrl = extractInteractionImageDataUrl(json);
+    if (!imgDataUrl) {
+      throw new Error('Gemini no ha retornat cap imatge en aquesta resposta.');
+    }
+    return imgDataUrl;
   }
 
   async function generateTryOnOpenAI(mannequinSrc, placedItems, settings) {
@@ -463,6 +586,7 @@
     generateOutfitsWithGemini,
     generateCatalogPhotoOpenAI,
     generateTryOnOpenAI,
+    generateTryOnGemini,
     analyzeLocally,
     testConnection
   };

@@ -2,12 +2,12 @@
   'use strict';
 
   const SLOT_DEFAULTS = {
-    outerwear: { x: 50, y: 37, scale: 45, rotate: 0, opacity: 1, z: 30 },
-    top:       { x: 50, y: 37, scale: 41, rotate: 0, opacity: 1, z: 20 },
-    dress:     { x: 50, y: 48, scale: 45, rotate: 0, opacity: 1, z: 22 },
-    bottom:    { x: 50, y: 63, scale: 38, rotate: 0, opacity: 1, z: 15 },
-    shoes:     { x: 50, y: 90, scale: 26, rotate: 0, opacity: 1, z: 25 },
-    accessory: { x: 74, y: 22, scale: 20, rotate: 0, opacity: 1, z: 35 }
+    outerwear: { x: 50, y: 35, scale: 48, rotate: 0, opacity: 1, z: 30 },
+    top:       { x: 50, y: 35, scale: 44, rotate: 0, opacity: 1, z: 20 },
+    dress:     { x: 50, y: 47, scale: 46, rotate: 0, opacity: 1, z: 22 },
+    bottom:    { x: 50, y: 62, scale: 40, rotate: 0, opacity: 1, z: 15 },
+    shoes:     { x: 50, y: 91, scale: 26, rotate: 0, opacity: 1, z: 25 },
+    accessory: { x: 74, y: 20, scale: 20, rotate: 0, opacity: 1, z: 35 }
   };
 
   let app = null;
@@ -175,8 +175,11 @@
       </button>
     `).join('');
 
+    const srv = MW.storage.getServerInfo();
     const hasOpenAI = !!(st.settings && st.settings.openaiKey);
+    const hasGemini = !!((st.settings && st.settings.geminiKey) || (srv && srv.hasEnvGemini));
     $('btn-tryon-openai').classList.toggle('is-hidden', !hasOpenAI);
+    $('btn-tryon-gemini').classList.toggle('is-hidden', !hasGemini);
   }
 
   function render() {
@@ -633,29 +636,77 @@
       }
     });
 
-    $('btn-tryon-openai').addEventListener('click', async () => {
+    async function runDirectTryOn(provider) {
       const st = app.getState();
       const items = placed.map(p => st.items.find(i => i.id === p.itemId)).filter(Boolean);
       if (items.length === 0) {
-        app.toast('Posa almenys 1 peça al maniquí primer.', 'error');
+        app.toast('Posa almenys 1 peça de la dreta sobre el maniquí primer.', 'error');
         return;
       }
-      const btn = $('btn-tryon-openai');
-      btn.disabled = true;
-      btn.textContent = 'Generant Try-On...';
+
+      const autoBtn = $('btn-tryon-auto');
+      const gemBtn = $('btn-tryon-gemini');
+      const oaiBtn = $('btn-tryon-openai');
+      const prevAuto = autoBtn.textContent;
+      autoBtn.disabled = true;
+      gemBtn.disabled = true;
+      oaiBtn.disabled = true;
+      autoBtn.textContent = 'Ajustant la roba al teu cos amb IA...';
+
       try {
-        const resultUrl = await MW.aiService.generateTryOnOpenAI(getBaseMannequinSrc(), items, st.settings);
+        const resultUrl = provider === 'gemini'
+          ? await MW.aiService.generateTryOnGemini(getBaseMannequinSrc(), items, st.settings)
+          : await MW.aiService.generateTryOnOpenAI(getBaseMannequinSrc(), items, st.settings);
         aiResultUrl = resultUrl;
         stageView = 'ai-result';
         render();
-        app.toast('Try-On fotorrealista generat amb OpenAI!', 'success');
+        app.toast('Roba ajustada al teu cos amb IA!', 'success');
       } catch (err) {
         app.toast(err.message || 'Error generant el Try-On.', 'error');
       } finally {
-        btn.disabled = false;
-        btn.textContent = '✨ Generar Try-On directe (OpenAI API)';
+        autoBtn.disabled = false;
+        gemBtn.disabled = false;
+        oaiBtn.disabled = false;
+        autoBtn.textContent = prevAuto;
       }
+    }
+
+    $('btn-tryon-auto').addEventListener('click', async () => {
+      const st = app.getState();
+      const items = placed.map(p => st.items.find(i => i.id === p.itemId)).filter(Boolean);
+      if (items.length === 0) {
+        app.toast('Posa almenys 1 peça de la dreta sobre el maniquí primer.', 'error');
+        return;
+      }
+
+      const srv = MW.storage.getServerInfo();
+      const hasGemini = !!((st.settings && st.settings.geminiKey) || (srv && srv.hasEnvGemini));
+      const hasOpenAI = !!(st.settings && st.settings.openaiKey);
+      const mode = (st.settings && st.settings.aiMode) || 'chatgpt-plus';
+
+      if (mode === 'gemini' || (hasGemini && mode !== 'openai')) {
+        await runDirectTryOn('gemini');
+        return;
+      }
+      if (mode === 'openai' || hasOpenAI) {
+        await runDirectTryOn('openai');
+        return;
+      }
+
+      const prompt = MW.aiService.buildChatGPTTryOnPrompt(items, true);
+      try {
+        await navigator.clipboard.writeText(prompt);
+      } catch {}
+
+      const panel = $('tryon-panel');
+      panel.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      panel.classList.add('tryon-highlight');
+      setTimeout(() => panel.classList.remove('tryon-highlight'), 2200);
+      app.toast('Prompt Try-On copiat! Baixa les imatges, enganxa-ho a ChatGPT Plus i torna aquí amb Ctrl+V (o posa una Gemini API Key gratuïta a Configuració per fer-ho en 1 clic!).', 'success');
     });
+
+    $('btn-tryon-gemini').addEventListener('click', () => runDirectTryOn('gemini'));
+    $('btn-tryon-openai').addEventListener('click', () => runDirectTryOn('openai'));
   }
 
   function init(appBridge) {

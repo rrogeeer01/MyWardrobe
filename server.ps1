@@ -512,6 +512,21 @@ try {
                 continue
             }
 
+            if ($rawPath -eq '/api/ai/gemini-image' -and $method -eq 'POST') {
+                $apiKey = if ($headers.ContainsKey('x-api-key')) { $headers['x-api-key'] } else { '' }
+                if ([string]::IsNullOrWhiteSpace($apiKey)) { $apiKey = $GeminiKeyEnv }
+                if ([string]::IsNullOrWhiteSpace($apiKey)) {
+                    Send-JsonObject -Stream $stream -StatusCode 400 -Data @{ error = @{ message = 'Falta la clau API de Gemini.' } }
+                    continue
+                }
+                $upstream = Invoke-UpstreamJsonPost -Url 'https://generativelanguage.googleapis.com/v1beta/interactions' -BodyJson $bodyText -Headers @{
+                    'x-goog-api-key' = $apiKey
+                    'Api-Revision' = '2026-05-20'
+                }
+                Send-JsonResponse -Stream $stream -StatusCode $upstream.StatusCode -JsonText $upstream.Body
+                continue
+            }
+
             if ($method -eq 'GET') {
                 $rel = if ($rawPath -eq '/' -or [string]::IsNullOrEmpty($rawPath)) { 'index.html' } else { $rawPath.TrimStart('/') }
                 $rel = $rel -replace '/', '\'
