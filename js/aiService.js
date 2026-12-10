@@ -334,41 +334,11 @@
   }
 
   async function generateCatalogPhotoGemini(dataUrl, draft, settings) {
-    const isLocalServer = MW.storage.getBackendMode() === 'local-files';
-    if (!isLocalServer && (!settings || !settings.geminiKey)) {
-      throw new Error('Cal configurar la Gemini API Key a Configuració.');
-    }
     const imgData = await urlToInlineBase64(dataUrl);
-    const payload = {
-      model: 'gemini-nano-banana-2.1',
-      input: [
-        { type: 'image', mime_type: imgData.mimeType, data: imgData.data },
-        { type: 'text', text: buildCatalogExtractionPrompt(draft) }
-      ]
-    };
-    let res;
-    if (isLocalServer) {
-      const headers = { 'Content-Type': 'application/json' };
-      if (settings && settings.geminiKey) headers['X-Api-Key'] = settings.geminiKey;
-      res = await fetch('/api/ai/gemini-image', { method: 'POST', headers, body: JSON.stringify(payload) });
-    } else {
-      res = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': settings.geminiKey,
-          'Api-Revision': '2026-05-20'
-        },
-        body: JSON.stringify(payload)
-      });
-    }
-    const json = await res.json();
-    if (!res.ok) {
-      throw new Error(formatImageApiError(json.error && json.error.message, 'Error generant foto de catàleg amb Gemini.'));
-    }
-    const imgOut = extractInteractionImageDataUrl(json);
-    if (!imgOut) throw new Error('Gemini no ha retornat cap imatge.');
-    return imgOut;
+    return callGeminiInteractions([
+      { type: 'image', mime_type: imgData.mimeType, data: imgData.data },
+      { type: 'text', text: buildCatalogExtractionPrompt(draft) }
+    ], settings, 'Error generant foto de catàleg amb Gemini.');
   }
 
   async function generateCatalogPhotoOpenAI(dataUrl, draft, settings) {
@@ -453,10 +423,6 @@
       });
     }
     const m = dataUrl.match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
-    if (m && m[1] !== 'image/svg+xml') {
-      return { mimeType: m[1], data: m[2] };
-    }
-    // Convert non-base64 (e.g. SVG) to PNG via offscreen canvas
     const img = await new Promise((resolve, reject) => {
       const im = new Image();
       im.crossOrigin = 'anonymous';
@@ -464,13 +430,34 @@
       im.onerror = () => reject(new Error('No s\'ha pogut carregar la imatge per a Gemini.'));
       im.src = dataUrl;
     });
+    const natW = img.naturalWidth || img.width || 512;
+    const natH = img.naturalHeight || img.height || 512;
+    const maxDim = 1024;
+    if (m && m[1] !== 'image/svg+xml' && natW <= maxDim && natH <= maxDim && m[2].length < 1800000) {
+      return { mimeType: m[1], data: m[2] };
+    }
+    const ratio = Math.min(1, maxDim / Math.max(natW, natH));
+    const w = Math.max(1, Math.round(natW * ratio));
+    const h = Math.max(1, Math.round(natH * ratio));
     const canvas = document.createElement('canvas');
-    canvas.width = img.naturalWidth || img.width || 512;
-    canvas.height = img.naturalHeight || img.height || 512;
-    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
-    const pngUrl = canvas.toDataURL('image/png');
-    const pm = pngUrl.match(/^data:(image\/png);base64,(.+)$/);
-    return { mimeType: 'image/png', data: pm[2] };
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0, w, h);
+
+    let hasAlpha = false;
+    try {
+      const sample = ctx.getImageData(0, 0, w, h).data;
+      const step = Math.max(4, Math.floor(sample.length / 4000) * 4);
+      for (let i = 3; i < sample.length; i += step) {
+        if (sample[i] < 245) { hasAlpha = true; break; }
+      }
+    } catch {}
+
+    const outMime = hasAlpha ? 'image/png' : 'image/jpeg';
+    const outUrl = hasAlpha ? canvas.toDataURL('image/png') : canvas.toDataURL('image/jpeg', 0.9);
+    const pm = outUrl.match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
+    return { mimeType: outMime, data: pm[2] };
   }
 
   function extractInteractionImageDataUrl(json) {
@@ -504,15 +491,69 @@
         if (found) return found;
       }
     }
+    if (Array.isArray(json.candidates)) {
+      for (const cand of json.candidates) {
+        const parts = cand && cand.content && cand.content.parts;
+        const found = scanBlocks(parts);
+        if (found) return found;
+      }
+    }
     return '';
   }
 
-  async function generateTryOnGemini(mannequinSrc, placedItems, settings) {
+  async function callGeminiInteractions(input, settings, fallbackErr) {
     const isLocalServer = MW.storage.getBackendMode() === 'local-files';
     if (!isLocalServer && (!settings || !settings.geminiKey)) {
-      throw new Error('Per generar el Try-On directe amb Gemini cal configurar la Gemini API Key a Configuració.');
+      throw new Error('Cal configurar la Gemini API Key a Configuració.');
     }
 
+    const modelsToTry = ['gemini-nano-banana-2.1', 'gemini-3.1-flash-image'];
+    let lastErr = null;
+
+    for (let i = 0; i < modelsToTry.length; i++) {
+      const model = modelsToTry[i];
+      const payload = { model, input };
+      let res;
+      if (isLocalServer) {
+        const headers = { 'Content-Type': 'application/json' };
+        if (settings && settings.geminiKey) headers['X-Api-Key'] = settings.geminiKey;
+        res = await fetch('/api/ai/gemini-image', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(payload)
+        });
+      } else {
+        res = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': settings.geminiKey
+          },
+          body: JSON.stringify(payload)
+        });
+      }
+
+      const rawText = await res.text();
+      let json = null;
+      try { json = JSON.parse(rawText); } catch {}
+
+      if (res.ok) {
+        const imgOut = extractInteractionImageDataUrl(json);
+        if (!imgOut) throw new Error('Gemini no ha retornat cap imatge en aquesta resposta.');
+        return imgOut;
+      }
+
+      const msg = (json && json.error && json.error.message) || rawText || fallbackErr;
+      lastErr = new Error(formatImageApiError(msg, fallbackErr));
+      if (res.status === 404 && i < modelsToTry.length - 1) {
+        continue;
+      }
+      throw lastErr;
+    }
+    throw lastErr || new Error(fallbackErr);
+  }
+
+  async function generateTryOnGemini(mannequinSrc, placedItems, settings) {
     const input = [];
     const manImg = await urlToInlineBase64(mannequinSrc);
     input.push({ type: 'image', mime_type: manImg.mimeType, data: manImg.data });
@@ -524,42 +565,7 @@
     }
 
     input.push({ type: 'text', text: buildChatGPTTryOnPrompt(placedItems, true) });
-
-    const payload = {
-      model: 'gemini-nano-banana-2.1',
-      input
-    };
-
-    let res;
-    if (isLocalServer) {
-      const headers = { 'Content-Type': 'application/json' };
-      if (settings && settings.geminiKey) headers['X-Api-Key'] = settings.geminiKey;
-      res = await fetch('/api/ai/gemini-image', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(payload)
-      });
-    } else {
-      res = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': settings.geminiKey,
-          'Api-Revision': '2026-05-20'
-        },
-        body: JSON.stringify(payload)
-      });
-    }
-
-    const json = await res.json();
-    if (!res.ok) {
-      throw new Error(formatImageApiError(json.error && json.error.message, 'Error generant el Try-On amb Gemini.'));
-    }
-    const imgDataUrl = extractInteractionImageDataUrl(json);
-    if (!imgDataUrl) {
-      throw new Error('Gemini no ha retornat cap imatge en aquesta resposta.');
-    }
-    return imgDataUrl;
+    return callGeminiInteractions(input, settings, 'Error generant el Try-On amb Gemini.');
   }
 
   async function generateTryOnOpenAI(mannequinSrc, placedItems, settings) {

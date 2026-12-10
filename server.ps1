@@ -521,7 +521,6 @@ try {
                 }
                 $upstream = Invoke-UpstreamJsonPost -Url 'https://generativelanguage.googleapis.com/v1beta/interactions' -BodyJson $bodyText -Headers @{
                     'x-goog-api-key' = $apiKey
-                    'Api-Revision' = '2026-05-20'
                 }
                 Send-JsonResponse -Stream $stream -StatusCode $upstream.StatusCode -JsonText $upstream.Body
                 continue
