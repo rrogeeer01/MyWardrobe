@@ -189,6 +189,7 @@
       cutoutUrl: dataUrl || '',
       viewMode: 'cutout',
       backdrop: '#EFECE6',
+      complexBg: false,
       name: '',
       brand: '',
       category: 'top',
@@ -248,14 +249,27 @@
     if (!entry) return;
 
     const previewUrl = entry.viewMode === 'original' ? (entry.originalUrl || entry.cutoutUrl) : (entry.cutoutUrl || entry.originalUrl);
+    const stageEl = $('preview-stage');
+    stageEl.classList.toggle('is-transparent', entry.viewMode === 'cutout' && entry.backdrop === 'transparent');
     if (previewUrl) {
       $('dropzone-placeholder').classList.add('is-hidden');
-      $('preview-stage').classList.remove('is-hidden');
+      stageEl.classList.remove('is-hidden');
       $('garment-preview-img').src = previewUrl;
     } else {
       $('dropzone-placeholder').classList.remove('is-hidden');
-      $('preview-stage').classList.add('is-hidden');
+      stageEl.classList.add('is-hidden');
       $('garment-preview-img').src = '';
+    }
+
+    const hintEl = $('studio-hint');
+    if (entry.complexBg) {
+      const isFileProto = window.location.protocol === 'file:';
+      hintEl.textContent = isFileProto
+        ? 'Fons complex detectat (hem mantingut la foto original intacta). Per fer servir "Retall IA avançat", obre el link de GitHub Pages o obrir-mywardrobe.bat; o bé genera la peça neta a ChatGPT Plus i enganxa-la aquí amb Ctrl+V.'
+        : 'Fons complex detectat (hem mantingut la foto original intacta). Prova "Retall IA avançat" o demana a ChatGPT Plus la foto de catàleg neta i enganxa-la aquí amb Ctrl+V.';
+      hintEl.classList.remove('is-hidden');
+    } else {
+      hintEl.classList.add('is-hidden');
     }
 
     // Queue indicator
@@ -342,10 +356,19 @@
       const { dataUrl } = await MW.imageStudio.compressImage(file, 960);
       const entry = createEmptyEntry(dataUrl, file.name);
       try {
-        entry.cutoutUrl = await MW.imageStudio.removeBackgroundLocal(dataUrl, {
-          tolerance: Number($('input-tolerance').value) || 34,
-          backdrop: entry.backdrop
-        });
+        const uniform = await MW.imageStudio.hasUniformBackground(dataUrl);
+        if (uniform) {
+          entry.cutoutUrl = await MW.imageStudio.removeBackgroundLocal(dataUrl, {
+            tolerance: Number($('input-tolerance').value) || 34,
+            backdrop: entry.backdrop
+          });
+          entry.viewMode = 'cutout';
+          entry.complexBg = false;
+        } else {
+          entry.cutoutUrl = dataUrl;
+          entry.viewMode = 'original';
+          entry.complexBg = true;
+        }
         const localDraft = await MW.aiService.analyzeLocally(dataUrl, file.name);
         Object.assign(entry, localDraft);
       } catch {
@@ -358,16 +381,45 @@
       const cur = currentEntry();
       cur.originalUrl = entries[0].originalUrl;
       cur.cutoutUrl = entries[0].cutoutUrl;
-      cur.viewMode = 'cutout';
+      cur.viewMode = entries[0].viewMode;
+      cur.complexBg = entries[0].complexBg;
     } else {
       state.editor.queue = entries;
       state.editor.queueIndex = 0;
     }
 
     renderGarmentEditor();
+    const hasComplex = entries.some(e => e.complexBg);
     toast(entries.length > 1
-      ? `${entries.length} fotos carregades amb retall automàtic!`
-      : 'Foto carregada i retallada en estil catàleg!', 'success');
+      ? `${entries.length} fotos carregades!`
+      : (hasComplex
+        ? 'Foto carregada! Fons complex detectat: prova Retall IA o ChatGPT Plus.'
+        : 'Foto carregada i retallada en estil catàleg!'), 'success');
+  }
+
+  async function replaceCurrentPhotoFromBlob(blob) {
+    const entry = currentEntry();
+    if (!entry) return;
+    const { dataUrl } = await MW.imageStudio.compressImage(blob, 960);
+    entry.originalUrl = dataUrl;
+    const uniform = await MW.imageStudio.hasUniformBackground(dataUrl);
+    if (uniform) {
+      entry.cutoutUrl = await MW.imageStudio.removeBackgroundLocal(dataUrl, {
+        tolerance: Number($('input-tolerance').value) || 34,
+        backdrop: entry.backdrop
+      });
+      entry.viewMode = 'cutout';
+      entry.complexBg = false;
+    } else {
+      entry.cutoutUrl = dataUrl;
+      entry.viewMode = 'original';
+      entry.complexBg = true;
+    }
+    if (!entry.colors || entry.colors.length === 0) {
+      entry.colors = await MW.imageStudio.extractDominantColors(dataUrl, 2);
+    }
+    renderGarmentEditor();
+    toast('Imatge enganxada des del porta-retalls!', 'success');
   }
 
   async function runCutout(mode) {
@@ -388,6 +440,7 @@
           progressFill.style.width = pct + '%';
           progressText.textContent = msg;
         }, entry.backdrop);
+        entry.complexBg = false;
         toast('Retall IA avançat completat!', 'success');
       } else {
         entry.cutoutUrl = await MW.imageStudio.removeBackgroundLocal(entry.originalUrl, {
@@ -399,8 +452,8 @@
       entry.viewMode = 'cutout';
       renderGarmentEditor();
     } catch (err) {
-      toast((err && err.message) || 'No s\'ha pogut retallar. Aplicant retall local...', 'error');
-      if (mode === 'ai') {
+      toast((err && err.message) || 'No s\'ha pogut fer el retall IA.', 'error');
+      if (mode === 'ai' && !entry.complexBg) {
         entry.cutoutUrl = await MW.imageStudio.removeBackgroundLocal(entry.originalUrl, {
           tolerance: tol,
           backdrop: entry.backdrop
@@ -913,6 +966,10 @@
     $('input-tolerance').addEventListener('input', (e) => {
       $('tolerance-val').textContent = e.target.value;
     });
+    $('input-tolerance').addEventListener('change', () => {
+      const entry = currentEntry();
+      if (entry && entry.originalUrl) runCutout('local');
+    });
 
     document.querySelector('.backdrop-swatches').addEventListener('click', (e) => {
       const btn = e.target.closest('.swatch-btn');
@@ -924,6 +981,36 @@
 
     $('btn-cutout-local').addEventListener('click', () => runCutout('local'));
     $('btn-cutout-ai').addEventListener('click', () => runCutout('ai'));
+    $('btn-paste-photo').addEventListener('click', async () => {
+      try {
+        if (!navigator.clipboard || !navigator.clipboard.read) {
+          toast('Fes Ctrl+V directament dins d\'aquesta finestra per enganxar la foto copiada.');
+          return;
+        }
+        const items = await navigator.clipboard.read();
+        for (const item of items) {
+          const imgType = item.types.find(t => t.startsWith('image/'));
+          if (imgType) {
+            const blob = await item.getType(imgType);
+            await replaceCurrentPhotoFromBlob(blob);
+            return;
+          }
+        }
+        toast('No hi ha cap imatge copiada al porta-retalls.', 'error');
+      } catch {
+        toast('Fes Ctrl+V directament dins d\'aquesta finestra per enganxar la foto copiada.');
+      }
+    });
+
+    document.addEventListener('paste', async (e) => {
+      if ($('modal-garment').classList.contains('is-hidden')) return;
+      const items = (e.clipboardData && e.clipboardData.items) ? Array.from(e.clipboardData.items) : [];
+      const imgItem = items.find(it => it.type && it.type.startsWith('image/'));
+      if (!imgItem) return;
+      e.preventDefault();
+      const blob = imgItem.getAsFile();
+      if (blob) await replaceCurrentPhotoFromBlob(blob);
+    });
 
     $('btn-catalog-openai').addEventListener('click', async () => {
       syncFormToEntry();
@@ -956,6 +1043,16 @@
       entry.colors = await MW.imageStudio.extractDominantColors(entry.originalUrl || entry.cutoutUrl, 3);
       renderFormChips(entry);
       toast('Colors detectats!', 'success');
+    });
+
+    $('btn-copy-studio-prompt').addEventListener('click', async () => {
+      const prompt = MW.aiService.buildChatGPTStudioPhotoPrompt(state.editor.queue.length);
+      try {
+        await navigator.clipboard.writeText(prompt);
+        toast('Prompt de Foto Catàleg + JSON copiat! Obre ChatGPT, adjunta la foto i enganxa\'l.', 'success');
+      } catch {
+        toast('No s\'ha pogut accedir al porta-retalls.', 'error');
+      }
     });
 
     $('btn-copy-garment-prompt').addEventListener('click', async () => {

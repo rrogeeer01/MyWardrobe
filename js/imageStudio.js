@@ -58,6 +58,52 @@
     return best;
   }
 
+  async function hasUniformBackground(src) {
+    const img = await loadImage(src);
+    const size = 96;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0, size, size);
+    const { data } = ctx.getImageData(0, 0, size, size);
+
+    const coords = [];
+    const margin = 4;
+    for (let i = margin; i < size - margin; i += 9) {
+      coords.push([i, margin], [i, size - 1 - margin], [margin, i], [size - 1 - margin, i]);
+    }
+
+    let transCount = 0;
+    const opaque = [];
+    for (const [x, y] of coords) {
+      const idx = (y * size + x) * 4;
+      if (data[idx + 3] < 40) {
+        transCount++;
+      } else {
+        opaque.push([data[idx], data[idx + 1], data[idx + 2]]);
+      }
+    }
+
+    if (coords.length > 0 && transCount / coords.length > 0.25) return true;
+    if (opaque.length === 0) return true;
+
+    let mr = 0, mg = 0, mb = 0;
+    for (const [r, g, b] of opaque) {
+      mr += r; mg += g; mb += b;
+    }
+    mr /= opaque.length;
+    mg /= opaque.length;
+    mb /= opaque.length;
+
+    let totalDist = 0;
+    for (const [r, g, b] of opaque) {
+      totalDist += colorDist(r, g, b, mr, mg, mb);
+    }
+    const meanDist = totalDist / opaque.length;
+    return meanDist < 26;
+  }
+
   async function extractDominantColors(src, maxColors = 3) {
     const img = await loadImage(src);
     const size = 96;
@@ -89,8 +135,8 @@
     }
 
     const counts = new Map();
-    const minCoord = Math.floor(size * 0.14);
-    const maxCoord = Math.ceil(size * 0.86);
+    const minCoord = Math.floor(size * 0.22);
+    const maxCoord = Math.ceil(size * 0.78);
 
     for (let y = minCoord; y < maxCoord; y += 2) {
       for (let x = minCoord; x < maxCoord; x += 2) {
@@ -101,8 +147,10 @@
         const g = data[idx + 1];
         const b = data[idx + 2];
         if (bgCount > 0 && colorDist(r, g, b, bgR, bgG, bgB) < 24) continue;
+        const sat = Math.max(r, g, b) - Math.min(r, g, b);
+        const weight = sat > 28 ? 2.2 : 1;
         const nearest = nearestPaletteColor(r, g, b);
-        counts.set(nearest.name, (counts.get(nearest.name) || 0) + 1);
+        counts.set(nearest.name, (counts.get(nearest.name) || 0) + weight);
       }
     }
 
@@ -321,10 +369,15 @@
 
     let removeBackgroundFn;
     try {
-      const mod = await import('https://esm.sh/@imgly/background-removal@1.5.5');
+      const mod = await import('https://cdn.jsdelivr.net/npm/@imgly/background-removal@1.5.5/+esm');
       removeBackgroundFn = mod.removeBackground || (mod.default && mod.default.removeBackground) || mod.default;
     } catch {
-      throw new Error('No s\'ha pogut carregar la llibreria IA (sense connexió o CDN bloquejat).');
+      try {
+        const mod = await import('https://esm.sh/@imgly/background-removal@1.5.5');
+        removeBackgroundFn = mod.removeBackground || (mod.default && mod.default.removeBackground) || mod.default;
+      } catch {
+        throw new Error('No s\'ha pogut carregar la llibreria IA (sense connexió o CDN bloquejat).');
+      }
     }
 
     if (typeof removeBackgroundFn !== 'function') {
@@ -333,6 +386,7 @@
 
     if (typeof onProgress === 'function') onProgress(35, 'Retallant peça amb IA...');
     const blob = await removeBackgroundFn(src, {
+      model: 'isnet_fp16',
       progress: (key, current, total) => {
         if (typeof onProgress === 'function' && total > 0) {
           const pct = Math.min(95, 20 + Math.round((current / total) * 70));
@@ -359,6 +413,7 @@
 
   MW.imageStudio = {
     compressImage,
+    hasUniformBackground,
     extractDominantColors,
     removeBackgroundLocal,
     removeBackgroundAI

@@ -396,9 +396,12 @@
               </div>
             </div>
 
+            <div id="studio-hint" class="studio-hint is-hidden"></div>
+
             <div class="studio-actions">
               <button type="button" id="btn-cutout-local" class="btn btn-outline btn-sm">✂️ Retall ràpid local</button>
               <button type="button" id="btn-cutout-ai" class="btn btn-outline btn-sm">✨ Retall IA avançat</button>
+              <button type="button" id="btn-paste-photo" class="btn btn-outline btn-sm">📋 Enganxar foto (Ctrl+V)</button>
               <button type="button" id="btn-catalog-openai" class="btn btn-outline btn-sm is-hidden">🪄 Foto catàleg IA (OpenAI)</button>
             </div>
 
@@ -433,9 +436,11 @@
 
             <div id="garment-chatgpt-bridge" class="bridge-box compact is-hidden">
               <div class="bridge-step-row">
-                <button type="button" id="btn-copy-garment-prompt" class="btn btn-outline btn-xs">1. Copiar prompt ChatGPT</button>
+                <button type="button" id="btn-copy-studio-prompt" class="btn btn-primary btn-xs">1. Prompt Foto Catàleg + JSON</button>
+                <button type="button" id="btn-copy-garment-prompt" class="btn btn-outline btn-xs">Només JSON</button>
                 <a href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-xs">Obrir ChatGPT ↗</a>
               </div>
+              <small class="bridge-hint">Enganxa la foto que et generi ChatGPT aquí amb <strong>Ctrl+V</strong> i el JSON a sota.</small>
               <textarea id="garment-chatgpt-json" rows="2" placeholder="2. Enganxa aquí el JSON de ChatGPT (1 peça o llista d'array)..."></textarea>
               <button type="button" id="btn-apply-garment-json" class="btn btn-primary btn-xs">Aplicar JSON al formulari</button>
             </div>

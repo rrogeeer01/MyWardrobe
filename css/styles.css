@@ -1116,6 +1116,10 @@ select:focus, input[type="text"]:focus, input[type="password"]:focus, textarea:f
   align-items: center;
   justify-content: center;
   padding: 0.75rem;
+  background: var(--plinth);
+}
+
+.preview-stage.is-transparent {
   background-image: linear-gradient(45deg, rgba(0,0,0,0.04) 25%, transparent 25%),
     linear-gradient(-45deg, rgba(0,0,0,0.04) 25%, transparent 25%),
     linear-gradient(45deg, transparent 75%, rgba(0,0,0,0.04) 75%),
@@ -1200,6 +1204,21 @@ select:focus, input[type="text"]:focus, input[type="password"]:focus, textarea:f
   display: flex;
   gap: 0.45rem;
   flex-wrap: wrap;
+}
+
+.studio-hint {
+  font-size: 0.78rem;
+  line-height: 1.4;
+  padding: 0.55rem 0.75rem;
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
+  color: var(--ink);
+}
+
+.bridge-hint {
+  font-size: 0.75rem;
+  color: var(--muted);
 }
 
 .progress-bar-wrap {

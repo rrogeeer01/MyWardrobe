@@ -131,6 +131,16 @@
     ].join('\n\n');
   }
 
+  function buildChatGPTStudioPhotoPrompt(count) {
+    return [
+      'Adjunto ' + (count > 1 ? count + ' fotos de roba' : 'una foto d\'una peça de roba') + ' del meu armari (pot sortir una persona, un mirall o un fons real).',
+      'Fes dues coses:',
+      '1. Genera una imatge de catàleg tipus botiga online (flat-lay net) amb NOMÉS la peça de roba principal aïllada al centre, sense persona, sense mans i sense fons real, sobre un fons llis càlid (#EFECE6) amb il·luminació suau d\'estudi.',
+      '2. A sota de la imatge, retorna el bloc JSON en català per catalogar-la:',
+      buildGarmentSystemPrompt(count > 1)
+    ].join('\n\n');
+  }
+
   function buildOutfitPromptText(items, prefs) {
     const compactCatalog = items.map(it => ({
       id: it.id,
@@ -349,7 +359,9 @@
     else if (/(jersei|dessuadora|camisa|samarreta|shirt|hoodie)/.test(low)) { category = 'top'; subCategory = 'Part de dalt'; }
 
     const catLabel = subCategory || (MW.CATEGORY_MAP[category] || 'Peça');
-    const cleanName = baseName && baseName.length > 2 && !/^(img|dsc|pxl|photo)/i.test(baseName)
+    const isGenericFile = !baseName || baseName.length <= 2 || /^\d+$/.test(baseName) ||
+      /^(img|dsc|pxl|photo|image|descarga|download|whatsapp|screenshot|captura|unnamed|untitled|media|foto|file|temp|snap|picture|p\d)\b/i.test(baseName);
+    const cleanName = !isGenericFile
       ? baseName.charAt(0).toUpperCase() + baseName.slice(1)
       : catLabel + ' ' + colors[0].toLowerCase();
 
@@ -388,6 +400,7 @@
     parseAIJson,
     normalizeGarmentDraft,
     buildChatGPTGarmentPrompt,
+    buildChatGPTStudioPhotoPrompt,
     buildChatGPTOutfitPrompt,
     analyzeWithOpenAI,
     analyzeWithGemini,
