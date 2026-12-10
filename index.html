@@ -74,6 +74,8 @@
             </div>
           </div>
 
+          <div id="mannequin-selected-tray" class="selected-tray is-hidden"></div>
+
           <div id="mannequin-stage" class="mannequin-stage">
             <img id="mannequin-base-img" class="mannequin-base-img" src="assets/mannequin.png?v=2" alt="El teu maniquí personal" draggable="false" />
             <div id="mannequin-layers" class="mannequin-layers"></div>
@@ -81,7 +83,26 @@
             <div id="mannequin-loading" class="mannequin-loading is-hidden">
               <div class="spinner" aria-hidden="true"></div>
               <span id="mannequin-loading-text">Vestint-te amb IA...</span>
+              <small id="mannequin-loading-timer" class="loading-timer">0s</small>
             </div>
+          </div>
+
+          <div id="mannequin-result-bar" class="result-action-bar is-hidden">
+            <button type="button" id="btn-result-save-outfit" class="btn btn-primary btn-sm">💾 Guardar com a Outfit</button>
+            <button type="button" id="btn-result-compare" class="btn btn-outline btn-sm">👁️ Veure Maniquí</button>
+            <button type="button" id="btn-result-regen" class="btn btn-outline btn-sm">🔄 Regenerar</button>
+            <button type="button" id="btn-result-download" class="btn btn-outline btn-sm">⬇ Baixar</button>
+          </div>
+
+          <div class="tryon-options-row">
+            <select id="tryon-scene-select" aria-label="Escenari de la foto">
+              <option value="studio">🏛️ Estudi net</option>
+              <option value="street">🏙️ Carrer urbà</option>
+              <option value="cafe">☕ Interior / Cafè</option>
+              <option value="night">🌙 Nit / Sopar</option>
+              <option value="mirror">🪞 Mirall realista</option>
+            </select>
+            <input type="text" id="tryon-extra-notes" placeholder="Detall opcional (ex: jaqueta oberta, samarreta per dins...)" />
           </div>
 
           <button type="button" id="btn-tryon-auto" class="btn btn-primary btn-full">✨ Provar aquesta roba sobre mi (IA)</button>
@@ -99,8 +120,13 @@
             <button type="button" id="btn-reset-mannequin" class="btn btn-ghost btn-xs">Maniquí per defecte</button>
             <button type="button" id="btn-mannequin-clear" class="btn btn-ghost btn-xs">Desvestir</button>
             <button type="button" id="btn-mannequin-random" class="btn btn-outline btn-xs">🎲 Aleatori</button>
-            <button type="button" id="btn-mannequin-save-look" class="btn btn-primary btn-xs">💾 Desar look</button>
+            <button type="button" id="btn-mannequin-save-look" class="btn btn-primary btn-xs">💾 Guardar Outfit</button>
             <button type="button" id="btn-mannequin-download" class="btn btn-outline btn-xs">⬇ Descarregar</button>
+          </div>
+
+          <div id="mannequin-history-wrap" class="history-wrap is-hidden">
+            <span class="history-label">Proves d'aquesta sessió</span>
+            <div id="mannequin-history-strip" class="history-strip"></div>
           </div>
 
           <!-- Selected garment layer fine-tuner -->
@@ -355,8 +381,35 @@
     <section id="view-lookbook" class="view">
       <div class="editorial-bar">
         <div class="editorial-title-block">
-          <p class="eyebrow">Combinacions desades</p>
-          <h1>El teu Lookbook</h1>
+          <p class="eyebrow">Lookbook personal</p>
+          <h1>Els meus Outfits</h1>
+        </div>
+      </div>
+
+      <div class="toolbar">
+        <div class="search-wrap">
+          <span class="search-icon" aria-hidden="true">⌕</span>
+          <input type="search" id="lookbook-search" placeholder="Cercar outfits per nom o peça..." />
+        </div>
+        <div class="toolbar-selects">
+          <select id="lookbook-filter-occasion" aria-label="Filtrar per ocasió">
+            <option value="all">Totes les ocasions</option>
+            <option value="dia-a-dia">Dia a dia</option>
+            <option value="feina-uni">Feina / Uni</option>
+            <option value="sopar-sortir">Sopar / Sortir</option>
+            <option value="esport">Esport</option>
+            <option value="formal">Formal</option>
+            <option value="cita">Cita</option>
+          </select>
+          <select id="lookbook-filter-season" aria-label="Filtrar per temporada">
+            <option value="all">Totes les temporades</option>
+            <option value="primavera">Primavera</option>
+            <option value="estiu">Estiu</option>
+            <option value="tardor">Tardor</option>
+            <option value="hivern">Hivern</option>
+          </select>
+          <button type="button" id="lookbook-filter-fav" class="btn btn-outline btn-sm" aria-pressed="false">♡ Preferits</button>
+          <button type="button" id="lookbook-filter-ai" class="btn btn-outline btn-sm" aria-pressed="false">✨ Només fotos IA</button>
         </div>
       </div>
 
@@ -364,9 +417,12 @@
 
       <div id="lookbook-empty" class="empty-state is-hidden">
         <div class="empty-illustration" aria-hidden="true">📖</div>
-        <h2>Encara no tens cap look desat</h2>
-        <p>Ves a l'Estilista IA, genera combinacions amb la teva roba i desa les que més t'agradin al Lookbook.</p>
-        <button type="button" id="btn-goto-stylist" class="btn btn-primary">Anar a l'Estilista IA</button>
+        <h2>Encara no tens cap outfit desat</h2>
+        <p>Prova't roba al Provador (o genera combinacions a l'Estilista IA) i desa els teus preferits amb la foto posada!</p>
+        <div class="empty-actions">
+          <button type="button" id="btn-lookbook-goto-mannequin" class="btn btn-primary">Anar al Provador</button>
+          <button type="button" id="btn-goto-stylist" class="btn btn-outline">Anar a l'Estilista IA</button>
+        </div>
       </div>
     </section>
 
@@ -690,6 +746,86 @@
             <button type="button" id="btn-detail-combine" class="btn btn-primary btn-sm">✨ Crear outfit amb aquesta peça</button>
             <button type="button" id="btn-detail-edit" class="btn btn-outline btn-sm">Editar</button>
             <button type="button" id="btn-detail-delete" class="btn btn-danger btn-sm">Eliminar</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: GUARDAR COM A OUTFIT -->
+  <div id="modal-save-outfit" class="modal-backdrop is-hidden" role="dialog" aria-modal="true" aria-labelledby="save-outfit-modal-title">
+    <div class="modal-panel modal-md">
+      <div class="modal-header">
+        <h2 id="save-outfit-modal-title">Guardar com a Outfit</h2>
+        <button type="button" class="icon-btn-sm" id="btn-close-save-outfit" aria-label="Tancar modal">✕</button>
+      </div>
+      <div class="modal-body save-outfit-grid">
+        <div class="detail-photo-frame">
+          <img id="save-outfit-preview-img" src="" alt="Previsualització de l'outfit" />
+        </div>
+        <form id="save-outfit-form" class="garment-form">
+          <div class="form-field">
+            <label for="save-outfit-name">Nom de l'outfit *</label>
+            <input type="text" id="save-outfit-name" required placeholder="Ex: Look dissabte nit amb hoodie rosa" />
+          </div>
+          <div class="form-field">
+            <label>Ocasions</label>
+            <div id="save-outfit-occasions" class="pill-group sm"></div>
+          </div>
+          <div class="form-field">
+            <label>Temporades</label>
+            <div id="save-outfit-seasons" class="pill-group sm"></div>
+          </div>
+          <label class="auto-tryon-toggle" style="margin-bottom:0.75rem">
+            <input type="checkbox" id="save-outfit-fav" />
+            <span>♥ Marcar com a outfit favorit</span>
+          </label>
+          <div class="form-field">
+            <label for="save-outfit-notes">Notes (opcional)</label>
+            <input type="text" id="save-outfit-notes" placeholder="Ex: Ideal per dies frescos, molt còmode..." />
+          </div>
+          <div class="form-field">
+            <label>Peces incloses</label>
+            <div id="save-outfit-pieces" class="outfit-mini-pieces"></div>
+          </div>
+          <div class="modal-footer">
+            <div class="modal-footer-right">
+              <button type="button" id="btn-cancel-save-outfit" class="btn btn-ghost">Cancel·lar</button>
+              <button type="submit" id="btn-confirm-save-outfit" class="btn btn-primary">💾 Desar al Lookbook</button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: DETALL OUTFIT -->
+  <div id="modal-outfit-detail" class="modal-backdrop is-hidden" role="dialog" aria-modal="true" aria-labelledby="outfit-detail-title">
+    <div class="modal-panel modal-lg">
+      <div class="modal-header">
+        <h2 id="outfit-detail-title">Detall de l'Outfit</h2>
+        <button type="button" class="icon-btn-sm" id="btn-close-outfit-detail" aria-label="Tancar detall d'outfit">✕</button>
+      </div>
+      <div class="modal-body outfit-detail-grid">
+        <div class="outfit-detail-photo-frame">
+          <img id="outfit-detail-img" src="" alt="" />
+        </div>
+        <div class="detail-info">
+          <div class="detail-badges" id="outfit-detail-badges"></div>
+          <p id="outfit-detail-notes" class="detail-notes"></p>
+          <div class="form-field" style="margin:0">
+            <label>Peces que portes posades</label>
+            <div id="outfit-detail-pieces" class="outfit-detail-pieces"></div>
+          </div>
+          <div class="detail-wear-row">
+            <span id="outfit-detail-wear-count">Portat 0 vegades</span>
+            <button type="button" id="btn-outfit-detail-wear" class="btn btn-outline btn-xs">+1 Portat avui</button>
+            <button type="button" id="btn-outfit-detail-fav" class="btn btn-outline btn-xs">♡ Favorit</button>
+          </div>
+          <div class="detail-actions">
+            <button type="button" id="btn-outfit-detail-load" class="btn btn-primary btn-sm">👤 Carregar al Provador</button>
+            <button type="button" id="btn-outfit-detail-download" class="btn btn-outline btn-sm">⬇ Descarregar foto</button>
+            <button type="button" id="btn-outfit-detail-delete" class="btn btn-danger btn-sm">Eliminar</button>
           </div>
         </div>
       </div>

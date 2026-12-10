@@ -13,6 +13,13 @@
       favoritesOnly: false,
       sort: 'recent'
     },
+    lookbookFilters: {
+      search: '',
+      occasion: 'all',
+      season: 'all',
+      favoritesOnly: false,
+      aiOnly: false
+    },
     stylist: {
       occasion: 'dia-a-dia',
       weather: 'suau',
@@ -27,7 +34,9 @@
       backdrop: '#EFECE6',
       viewMode: 'cutout'
     },
-    detailItemId: null
+    detailItemId: null,
+    saveOutfitDraft: null,
+    detailOutfitId: null
   };
 
   const $ = (id) => document.getElementById(id);
@@ -797,7 +806,37 @@
     }
   }
 
-  // ---- LOOKBOOK VIEW ----
+  // ---- LOOKBOOK VIEW & OUTFIT MODALS ----
+
+  function getFilteredOutfits() {
+    const f = state.lookbookFilters;
+    const q = f.search.trim().toLowerCase();
+    return state.outfits.filter(look => {
+      if (f.favoritesOnly && !look.favorite) return false;
+      if (f.aiOnly && !look.isAiResult) return false;
+      if (f.occasion !== 'all') {
+        const occs = Array.isArray(look.occasions) ? look.occasions : (look.occasion ? [look.occasion] : []);
+        if (!occs.includes(f.occasion)) return false;
+      }
+      if (f.season !== 'all') {
+        const seas = Array.isArray(look.seasons) ? look.seasons : [];
+        if (seas.length > 0 && !seas.includes(f.season)) return false;
+        if (seas.length === 0) return false;
+      }
+      if (q) {
+        const pieces = (look.itemIds || []).map(id => state.items.find(i => i.id === id)).filter(Boolean);
+        const hay = [
+          look.title,
+          look.notes,
+          look.reasoning,
+          look.vibe,
+          ...pieces.map(p => p.name)
+        ].join(' ').toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }
 
   function renderLookbook() {
     const grid = $('lookbook-grid');
@@ -810,23 +849,64 @@
     }
 
     empty.classList.add('is-hidden');
-    grid.innerHTML = state.outfits.map(look => {
+    const list = getFilteredOutfits();
+    if (list.length === 0) {
+      grid.innerHTML = '<div class="empty-state compact" style="grid-column:1/-1"><h2>Cap outfit coincideix</h2><p>Prova de treure algun filtre del Lookbook.</p></div>';
+      return;
+    }
+
+    grid.innerHTML = list.map(look => {
       const pieces = (look.itemIds || [])
         .map(id => state.items.find(i => i.id === id))
         .filter(Boolean);
       const dateStr = look.createdAt ? new Date(look.createdAt).toLocaleDateString('ca-ES') : '';
+      const favClass = look.favorite ? 'garment-fav-btn is-fav' : 'garment-fav-btn';
+      const favIcon = look.favorite ? '♥' : '♡';
+
+      const miniChips = pieces.map(p => `
+        <span class="outfit-mini-chip">
+          <img src="${escapeHtml(p.imageUrl)}" alt="" />
+          <span>${escapeHtml(p.name)}</span>
+        </span>
+      `).join('');
+
+      if (look.previewUrl) {
+        return `
+          <article class="outfit-card has-photo" data-look-card="${escapeHtml(look.id)}">
+            <div class="lookbook-photo-frame" data-look-open="${escapeHtml(look.id)}">
+              <img src="${escapeHtml(look.previewUrl)}" alt="${escapeHtml(look.title)}" loading="lazy" />
+              ${look.isAiResult ? '<span class="lookbook-ai-pill">✨ Foto IA</span>' : ''}
+              <button type="button" class="${favClass}" data-look-fav="${escapeHtml(look.id)}" aria-label="Favorit">${favIcon}</button>
+            </div>
+            <div class="outfit-card-body">
+              <div class="outfit-header">
+                <div>
+                  <h3 class="outfit-title">${escapeHtml(look.title)}</h3>
+                  <span class="muted-text">${escapeHtml(dateStr)} · Portat ${look.wearCount || 0} vegades</span>
+                </div>
+                <span class="outfit-vibe">${escapeHtml(look.vibe || look.occasion || 'Outfit')}</span>
+              </div>
+              ${miniChips ? `<div class="outfit-mini-pieces">${miniChips}</div>` : ''}
+              <div class="outfit-footer">
+                <button type="button" class="btn btn-outline btn-xs" data-look-wear="${escapeHtml(look.id)}">✓ Portat avui</button>
+                <button type="button" class="btn btn-outline btn-xs" data-look-load="${escapeHtml(look.id)}">👤 Provador</button>
+                <button type="button" class="btn btn-danger btn-xs" data-look-del="${escapeHtml(look.id)}">Eliminar</button>
+              </div>
+            </div>
+          </article>
+        `;
+      }
 
       return `
-        <article class="outfit-card">
-          <div class="outfit-header">
+        <article class="outfit-card" data-look-card="${escapeHtml(look.id)}">
+          <div class="outfit-header" data-look-open="${escapeHtml(look.id)}" style="cursor:pointer">
             <div>
               <h3 class="outfit-title">${escapeHtml(look.title)}</h3>
               <span class="muted-text">${escapeHtml(dateStr)} · Portat ${look.wearCount || 0} vegades</span>
             </div>
-            <span class="outfit-vibe">${escapeHtml(look.vibe || look.occasion || '')}</span>
+            <button type="button" class="${favClass}" style="position:static" data-look-fav="${escapeHtml(look.id)}" aria-label="Favorit">${favIcon}</button>
           </div>
-          ${look.previewUrl ? `<div class="lookbook-tryon-preview"><img src="${escapeHtml(look.previewUrl)}" alt="${escapeHtml(look.title)}" /></div>` : ''}
-          <div class="outfit-collage">
+          <div class="outfit-collage" data-look-open="${escapeHtml(look.id)}" style="cursor:pointer">
             ${pieces.map(p => `
               <div class="outfit-piece-tile">
                 <img src="${escapeHtml(p.imageUrl)}" alt="${escapeHtml(p.name)}" />
@@ -836,12 +916,103 @@
           </div>
           ${look.reasoning ? `<p class="outfit-reasoning">${escapeHtml(look.reasoning)}</p>` : ''}
           <div class="outfit-footer">
-            <button type="button" class="btn btn-outline btn-sm" data-look-wear="${escapeHtml(look.id)}">✓ Portat avui</button>
+            <button type="button" class="btn btn-outline btn-xs" data-look-wear="${escapeHtml(look.id)}">✓ Portat avui</button>
+            <button type="button" class="btn btn-outline btn-xs" data-look-load="${escapeHtml(look.id)}">👤 Provador</button>
             <button type="button" class="btn btn-danger btn-xs" data-look-del="${escapeHtml(look.id)}">Eliminar</button>
           </div>
         </article>
       `;
     }).join('');
+  }
+
+  function renderSaveOutfitChips() {
+    const d = state.saveOutfitDraft;
+    if (!d) return;
+    $('save-outfit-occasions').innerHTML = MW.OCCASIONS.map(o => {
+      const act = d.occasions.includes(o.id) ? ' is-active' : '';
+      return `<button type="button" class="pill${act}" data-so-occ="${o.id}">${escapeHtml(o.label)}</button>`;
+    }).join('');
+    $('save-outfit-seasons').innerHTML = MW.SEASONS.map(s => {
+      const act = d.seasons.includes(s.id) ? ' is-active' : '';
+      return `<button type="button" class="pill${act}" data-so-season="${s.id}">${escapeHtml(s.label)}</button>`;
+    }).join('');
+  }
+
+  function openSaveOutfitModal(draft) {
+    const pieces = (draft.itemIds || []).map(id => state.items.find(i => i.id === id)).filter(Boolean);
+    const defaultName = pieces.length > 0
+      ? pieces.slice(0, 2).map(p => p.name).join(' + ')
+      : 'Outfit al maniquí';
+
+    const autoSeasons = Array.from(new Set(pieces.flatMap(p => p.seasons || [])));
+    const autoOccasions = Array.from(new Set(pieces.flatMap(p => p.occasions || [])));
+
+    state.saveOutfitDraft = {
+      previewUrl: draft.previewUrl || '',
+      itemIds: [...(draft.itemIds || [])],
+      isAiResult: !!draft.isAiResult,
+      scene: draft.scene || 'studio',
+      stylingNotes: draft.stylingNotes || '',
+      occasions: autoOccasions.length ? autoOccasions.slice(0, 2) : ['dia-a-dia'],
+      seasons: autoSeasons.length ? autoSeasons : ['primavera', 'tardor']
+    };
+
+    $('save-outfit-preview-img').src = state.saveOutfitDraft.previewUrl;
+    $('save-outfit-name').value = defaultName;
+    $('save-outfit-notes').value = draft.stylingNotes || '';
+    $('save-outfit-fav').checked = false;
+    $('save-outfit-pieces').innerHTML = pieces.map(p => `
+      <span class="outfit-mini-chip">
+        <img src="${escapeHtml(p.imageUrl)}" alt="" />
+        <span>${escapeHtml(p.name)}</span>
+      </span>
+    `).join('') || '<span class="muted-text">Cap peça vinculada</span>';
+
+    renderSaveOutfitChips();
+    $('modal-save-outfit').classList.remove('is-hidden');
+    setTimeout(() => $('save-outfit-name').focus(), 40);
+  }
+
+  function closeSaveOutfitModal() {
+    $('modal-save-outfit').classList.add('is-hidden');
+  }
+
+  function openOutfitDetailModal(lookId) {
+    const look = state.outfits.find(o => o.id === lookId);
+    if (!look) return;
+    state.detailOutfitId = lookId;
+
+    const pieces = (look.itemIds || []).map(id => state.items.find(i => i.id === id)).filter(Boolean);
+    const fallbackImg = pieces[0] ? pieces[0].imageUrl : '';
+    $('outfit-detail-title').textContent = look.title || 'Detall de l\'Outfit';
+    $('outfit-detail-img').src = look.previewUrl || fallbackImg;
+    $('outfit-detail-img').alt = look.title || '';
+    $('outfit-detail-notes').textContent = look.notes || look.reasoning || '';
+    $('outfit-detail-wear-count').textContent = `Portat ${look.wearCount || 0} vegades`;
+    $('btn-outfit-detail-fav').textContent = look.favorite ? '♥ Favorit' : '♡ Favorit';
+    $('btn-outfit-detail-fav').setAttribute('aria-pressed', String(!!look.favorite));
+
+    const occs = Array.isArray(look.occasions) ? look.occasions : (look.occasion ? [look.occasion] : []);
+    const seas = Array.isArray(look.seasons) ? look.seasons : [];
+    const badges = [
+      look.isAiResult ? '✨ Foto IA' : (look.vibe || 'Outfit'),
+      ...occs,
+      ...seas
+    ].filter(Boolean);
+    $('outfit-detail-badges').innerHTML = badges.map(b => `<span class="badge">${escapeHtml(b)}</span>`).join('');
+
+    $('outfit-detail-pieces').innerHTML = pieces.map(p => `
+      <button type="button" class="outfit-detail-piece-btn" data-open-garment="${escapeHtml(p.id)}">
+        <img src="${escapeHtml(p.imageUrl)}" alt="" />
+        <span>${escapeHtml(p.name)}</span>
+      </button>
+    `).join('') || '<span class="muted-text">Sense peces vinculades</span>';
+
+    $('modal-outfit-detail').classList.remove('is-hidden');
+  }
+
+  function closeOutfitDetailModal() {
+    $('modal-outfit-detail').classList.add('is-hidden');
   }
 
   // ---- SETTINGS VIEW ----
@@ -1310,10 +1481,46 @@
       toast('Outfit desat al Lookbook!', 'success');
     });
 
-    // Lookbook delegation
+    // Lookbook controls & delegation
+    $('btn-lookbook-goto-mannequin').addEventListener('click', () => switchView('mannequin'));
+    $('lookbook-search').addEventListener('input', (e) => {
+      state.lookbookFilters.search = e.target.value;
+      renderLookbook();
+    });
+    $('lookbook-filter-occasion').addEventListener('change', (e) => {
+      state.lookbookFilters.occasion = e.target.value;
+      renderLookbook();
+    });
+    $('lookbook-filter-season').addEventListener('change', (e) => {
+      state.lookbookFilters.season = e.target.value;
+      renderLookbook();
+    });
+    $('lookbook-filter-fav').addEventListener('click', (e) => {
+      state.lookbookFilters.favoritesOnly = !state.lookbookFilters.favoritesOnly;
+      e.currentTarget.setAttribute('aria-pressed', String(state.lookbookFilters.favoritesOnly));
+      renderLookbook();
+    });
+    $('lookbook-filter-ai').addEventListener('click', (e) => {
+      state.lookbookFilters.aiOnly = !state.lookbookFilters.aiOnly;
+      e.currentTarget.setAttribute('aria-pressed', String(state.lookbookFilters.aiOnly));
+      renderLookbook();
+    });
+
     $('lookbook-grid').addEventListener('click', async (e) => {
+      const favBtn = e.target.closest('[data-look-fav]');
+      if (favBtn) {
+        e.stopPropagation();
+        const look = state.outfits.find(o => o.id === favBtn.dataset.lookFav);
+        if (look) {
+          look.favorite = !look.favorite;
+          await persistWardrobe();
+          renderLookbook();
+        }
+        return;
+      }
       const wearBtn = e.target.closest('[data-look-wear]');
       if (wearBtn) {
+        e.stopPropagation();
         const look = state.outfits.find(o => o.id === wearBtn.dataset.lookWear);
         if (look) {
           look.wearCount = (look.wearCount || 0) + 1;
@@ -1324,17 +1531,180 @@
           await persistWardrobe();
           renderLookbook();
           renderWardrobe();
-          toast('Look i peces marcats com a portats avui!', 'success');
+          toast('Outfit i peces marcats com a portats avui!', 'success');
+        }
+        return;
+      }
+      const loadBtn = e.target.closest('[data-look-load]');
+      if (loadBtn) {
+        e.stopPropagation();
+        const look = state.outfits.find(o => o.id === loadBtn.dataset.lookLoad);
+        if (look && MW.mannequin) {
+          await MW.mannequin.loadOutfit(look.itemIds || []);
+          switchView('mannequin');
         }
         return;
       }
       const delBtn = e.target.closest('[data-look-del]');
       if (delBtn) {
+        e.stopPropagation();
+        const look = state.outfits.find(o => o.id === delBtn.dataset.lookDel);
+        if (look && look.previewUrl) await MW.storage.deleteImageAsset(look.previewUrl);
         state.outfits = state.outfits.filter(o => o.id !== delBtn.dataset.lookDel);
         await persistWardrobe();
         renderLookbook();
-        toast('Look eliminat del Lookbook.');
+        toast('Outfit eliminat del Lookbook.');
+        return;
       }
+      const openEl = e.target.closest('[data-look-open]');
+      if (openEl) {
+        openOutfitDetailModal(openEl.dataset.lookOpen);
+      }
+    });
+
+    // Save Outfit Modal
+    $('btn-close-save-outfit').addEventListener('click', closeSaveOutfitModal);
+    $('btn-cancel-save-outfit').addEventListener('click', closeSaveOutfitModal);
+    $('save-outfit-occasions').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-so-occ]');
+      if (!btn || !state.saveOutfitDraft) return;
+      const id = btn.dataset.soOcc;
+      const arr = state.saveOutfitDraft.occasions;
+      state.saveOutfitDraft.occasions = arr.includes(id) ? arr.filter(x => x !== id) : [...arr, id];
+      renderSaveOutfitChips();
+    });
+    $('save-outfit-seasons').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-so-season]');
+      if (!btn || !state.saveOutfitDraft) return;
+      const id = btn.dataset.soSeason;
+      const arr = state.saveOutfitDraft.seasons;
+      state.saveOutfitDraft.seasons = arr.includes(id) ? arr.filter(x => x !== id) : [...arr, id];
+      renderSaveOutfitChips();
+    });
+    $('save-outfit-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const d = state.saveOutfitDraft;
+      if (!d) return;
+      const title = $('save-outfit-name').value.trim();
+      if (!title) {
+        toast('Posa un nom a l\'outfit.', 'error');
+        return;
+      }
+
+      const btn = $('btn-confirm-save-outfit');
+      btn.disabled = true;
+      btn.textContent = 'Desant...';
+
+      try {
+        const lookId = MW.uid('look');
+        let savedPreviewUrl = d.previewUrl;
+        if (d.previewUrl) {
+          const compressed = await MW.imageStudio.compressToJpeg(d.previewUrl, 960, 0.88);
+          savedPreviewUrl = await MW.storage.saveImageAsset(lookId, compressed, 'tryon');
+        }
+
+        const pieces = (d.itemIds || []).map(id => state.items.find(i => i.id === id)).filter(Boolean);
+        state.outfits.unshift({
+          id: lookId,
+          title,
+          vibe: d.isAiResult ? 'Try-On IA' : 'Provador',
+          occasion: d.occasions[0] || 'dia-a-dia',
+          occasions: d.occasions.length ? [...d.occasions] : ['dia-a-dia'],
+          seasons: d.seasons.length ? [...d.seasons] : ['primavera', 'tardor'],
+          favorite: $('save-outfit-fav').checked,
+          notes: $('save-outfit-notes').value.trim(),
+          weather: 'suau',
+          itemIds: [...(d.itemIds || [])],
+          previewUrl: savedPreviewUrl,
+          isAiResult: !!d.isAiResult,
+          reasoning: pieces.length > 0 ? 'Peces: ' + pieces.map(p => p.name).join(', ') + '.' : '',
+          stylingTip: '',
+          wearCount: 0,
+          createdAt: new Date().toISOString()
+        });
+
+        await persistWardrobe();
+        renderLookbook();
+        closeSaveOutfitModal();
+        toast('Outfit desat al teu Lookbook!', 'success');
+      } catch (err) {
+        toast(err.message || 'Error desant l\'outfit.', 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '💾 Desar al Lookbook';
+      }
+    });
+
+    // Outfit Detail Modal
+    $('btn-close-outfit-detail').addEventListener('click', closeOutfitDetailModal);
+    $('outfit-detail-pieces').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-open-garment]');
+      if (!btn) return;
+      closeOutfitDetailModal();
+      openDetailModal(btn.dataset.openGarment);
+    });
+    $('btn-outfit-detail-wear').addEventListener('click', async () => {
+      const look = state.outfits.find(o => o.id === state.detailOutfitId);
+      if (!look) return;
+      look.wearCount = (look.wearCount || 0) + 1;
+      (look.itemIds || []).forEach(id => {
+        const it = state.items.find(x => x.id === id);
+        if (it) it.wearCount = (it.wearCount || 0) + 1;
+      });
+      await persistWardrobe();
+      openOutfitDetailModal(look.id);
+      renderLookbook();
+      renderWardrobe();
+      toast('Outfit marcat com a portat avui!', 'success');
+    });
+    $('btn-outfit-detail-fav').addEventListener('click', async () => {
+      const look = state.outfits.find(o => o.id === state.detailOutfitId);
+      if (!look) return;
+      look.favorite = !look.favorite;
+      await persistWardrobe();
+      openOutfitDetailModal(look.id);
+      renderLookbook();
+    });
+    $('btn-outfit-detail-load').addEventListener('click', async () => {
+      const look = state.outfits.find(o => o.id === state.detailOutfitId);
+      closeOutfitDetailModal();
+      if (look && MW.mannequin) {
+        await MW.mannequin.loadOutfit(look.itemIds || []);
+        switchView('mannequin');
+      }
+    });
+    $('btn-outfit-detail-download').addEventListener('click', () => {
+      const look = state.outfits.find(o => o.id === state.detailOutfitId);
+      if (!look || !look.previewUrl) return;
+      const a = document.createElement('a');
+      a.href = look.previewUrl;
+      a.download = (look.title || 'outfit').replace(/[^a-z0-9]/gi, '_') + '.jpg';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    });
+    $('btn-outfit-detail-delete').addEventListener('click', async () => {
+      const look = state.outfits.find(o => o.id === state.detailOutfitId);
+      if (look && look.previewUrl) await MW.storage.deleteImageAsset(look.previewUrl);
+      state.outfits = state.outfits.filter(o => o.id !== state.detailOutfitId);
+      closeOutfitDetailModal();
+      await persistWardrobe();
+      renderLookbook();
+      toast('Outfit eliminat del Lookbook.');
+    });
+
+    // Global Escape & backdrop-click modal close
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      closeGarmentModal();
+      closeDetailModal();
+      closeSaveOutfitModal();
+      closeOutfitDetailModal();
+    });
+    ['modal-garment', 'modal-detail', 'modal-save-outfit', 'modal-outfit-detail'].forEach(mid => {
+      $(mid).addEventListener('click', (e) => {
+        if (e.target === $(mid)) $(mid).classList.add('is-hidden');
+      });
     });
 
     // Settings
@@ -1485,6 +1855,7 @@
           renderStylistControls();
         },
         openAddModal: () => openGarmentModal(null),
+        openSaveOutfitModal,
         loadSampleWardrobe: async () => {
           state.items = MW.sampleData.getSampleItems();
           await persistWardrobe();

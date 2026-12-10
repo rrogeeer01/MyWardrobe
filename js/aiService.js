@@ -395,11 +395,23 @@
     throw new Error('Resposta inesperada del generador d\'imatges.');
   }
 
-  function buildChatGPTTryOnPrompt(placedItems, hasUserPhoto) {
+  const SCENE_PROMPTS = {
+    studio: 'Fons llis uniforme d\'estudi càlid (#EFECE6) amb il·luminació suau de catàleg.',
+    street: 'Carrer urbà europeu lluminós de dia (estil street-style editorial), llum natural realista i fons lleugerament desenfocat.',
+    cafe: 'Interior modern i càlid d\'una cafeteria o loft de disseny, llum natural de finestra, ambient lifestyle realista.',
+    night: 'Ambient elegant de vespre/nit a la ciutat amb llums càlides suaus de fons (estil sopar o sortir), il·luminació realista.',
+    mirror: 'Foto natural realista de cos sencer davant d\'un mirall d\'habitació moderna i ordenada, llum suau natural.'
+  };
+
+  function buildChatGPTTryOnPrompt(placedItems, hasUserPhoto, options = {}) {
     const listText = (placedItems || []).map((it, idx) => {
       const cols = (it.colors || []).join(', ');
       return `- Peça ${idx + 1}: ${it.name} (${MW.CATEGORY_MAP[it.category] || it.category}${cols ? ', color ' + cols : ''}${it.material ? ', ' + it.material : ''})`;
     }).join('\n');
+
+    const sceneKey = (options && options.scene) || 'studio';
+    const sceneLine = SCENE_PROMPTS[sceneKey] || SCENE_PROMPTS.studio;
+    const extraNotes = (options && options.stylingNotes) ? String(options.stylingNotes).trim() : '';
 
     return [
       hasUserPhoto
@@ -409,8 +421,10 @@
       '',
       'REGLA CRÍTICA: Si alguna foto de les peces de roba mostra una altra persona/model, cara, mans o fons d\'habitació, IGNORA COMPLETAMENT aquella altra persona i postura, i extreu NOMÉS la peça de roba.',
       'Genera una imatge fotorrealista de cos sencer on la persona REAL de la Imatge 1 porti posades EXACTAMENT aquestes peces de roba combinades juntes, adaptades de manera natural a la seva anatomia, espatlles, braços relaxats i postura.',
-      'Mantingues fidels al 100% la cara real, els cabells, les arracades, la barbeta, les proporcions del cos i el fons llis d\'estudi (#EFECE6) de la Imatge 1, amb plecs de tela naturals i ombres coherents.'
-    ].join('\n');
+      'Mantingues fidels al 100% la cara real, els cabells, les arracades, la barbeta i les proporcions del cos de la Imatge 1, amb plecs de tela naturals i ombres coherents.',
+      'Escenari i il·luminació: ' + sceneLine,
+      extraNotes ? ('Detall d\'estil desitjat: ' + extraNotes) : ''
+    ].filter(Boolean).join('\n');
   }
 
   async function urlToInlineBase64(src) {
@@ -556,7 +570,7 @@
     throw lastErr || new Error(fallbackErr);
   }
 
-  async function generateTryOnGemini(mannequinSrc, placedItems, settings) {
+  async function generateTryOnGemini(mannequinSrc, placedItems, settings, options = {}) {
     const input = [];
     const manImg = await urlToInlineBase64(mannequinSrc);
     input.push({ type: 'image', mime_type: manImg.mimeType, data: manImg.data });
@@ -567,17 +581,17 @@
       input.push({ type: 'image', mime_type: gImg.mimeType, data: gImg.data });
     }
 
-    input.push({ type: 'text', text: buildChatGPTTryOnPrompt(placedItems, true) });
+    input.push({ type: 'text', text: buildChatGPTTryOnPrompt(placedItems, true, options) });
     return callGeminiInteractions(input, settings, 'Error generant el Try-On amb Gemini.');
   }
 
-  async function generateTryOnOpenAI(mannequinSrc, placedItems, settings) {
+  async function generateTryOnOpenAI(mannequinSrc, placedItems, settings, options = {}) {
     if (!settings.openaiKey) {
       throw new Error('Per generar el Try-On directe dins la web cal la teva OpenAI API Key a Configuració (o fes servir Mode ChatGPT Plus a 0 €!).');
     }
     const form = new FormData();
     form.append('model', 'gpt-image-1');
-    form.append('prompt', buildChatGPTTryOnPrompt(placedItems, true));
+    form.append('prompt', buildChatGPTTryOnPrompt(placedItems, true, options));
 
     const manBlob = await (await fetch(mannequinSrc)).blob();
     form.append('image[]', manBlob, 'mannequin.png');

@@ -616,8 +616,28 @@
     return canvas.toDataURL('image/png');
   }
 
+  async function compressToJpeg(src, maxDim = 960, quality = 0.88) {
+    const img = await loadImage(src);
+    let w = img.naturalWidth || img.width || 720;
+    let h = img.naturalHeight || img.height || 1080;
+    if (w > maxDim || h > maxDim) {
+      const ratio = Math.min(maxDim / w, maxDim / h);
+      w = Math.max(1, Math.round(w * ratio));
+      h = Math.max(1, Math.round(h * ratio));
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#EFECE6';
+    ctx.fillRect(0, 0, w, h);
+    ctx.drawImage(img, 0, 0, w, h);
+    return canvas.toDataURL('image/jpeg', quality);
+  }
+
   MW.imageStudio = {
     compressImage,
+    compressToJpeg,
     hasUniformBackground,
     extractDominantColors,
     removeBackgroundLocal,

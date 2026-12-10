@@ -1821,17 +1821,271 @@ select:focus, input[type="text"]:focus, input[type="password"]:focus, textarea:f
   object-fit: contain;
 }
 
+.selected-tray {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.selected-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.2rem 0.5rem 0.2rem 0.25rem;
+  border-radius: 999px;
+  background: var(--plinth);
+  border: 1px solid var(--border);
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+
+.selected-chip img {
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+  border-radius: 50%;
+  background: #FFFFFF;
+}
+
+.selected-chip button {
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  color: var(--muted);
+  font-weight: 700;
+  padding: 0 0.15rem;
+  line-height: 1;
+}
+
+.selected-chip button:hover {
+  color: var(--danger);
+}
+
+.loading-timer {
+  font-size: 0.8rem;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.result-action-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  padding: 0.65rem;
+  border-radius: var(--radius-md);
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
+.tryon-options-row {
+  display: grid;
+  grid-template-columns: 165px minmax(0, 1fr);
+  gap: 0.5rem;
+}
+
+.tryon-options-row select,
+.tryon-options-row input {
+  font-size: 0.82rem;
+  padding: 0.45rem 0.65rem;
+}
+
+.history-wrap {
+  border-top: 1px solid var(--border);
+  padding-top: 0.65rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.history-label {
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+
+.history-strip {
+  display: flex;
+  gap: 0.45rem;
+  overflow-x: auto;
+  padding-bottom: 0.25rem;
+}
+
+.history-thumb {
+  flex: 0 0 auto;
+  width: 54px;
+  height: 76px;
+  padding: 2px;
+  border-radius: 8px;
+  border: 2px solid var(--border);
+  background: #EFECE6;
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.history-thumb.is-active {
+  border-color: var(--accent);
+}
+
+.history-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 5px;
+}
+
+/* Upgraded Lookbook Gallery */
+.lookbook-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.25rem;
+}
+
+.outfit-card.has-photo {
+  padding: 0;
+  overflow: hidden;
+  gap: 0;
+}
+
+.lookbook-photo-frame {
+  position: relative;
+  aspect-ratio: 2 / 3;
+  background: #EFECE6;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.lookbook-photo-frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.28s ease;
+}
+
+.outfit-card.has-photo:hover .lookbook-photo-frame img {
+  transform: scale(1.03);
+}
+
+.lookbook-ai-pill {
+  position: absolute;
+  top: 0.65rem;
+  left: 0.65rem;
+  padding: 0.22rem 0.6rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 82%, transparent);
+  color: var(--bg);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.outfit-card-body {
+  padding: 1rem 1.15rem 1.15rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  flex: 1;
+}
+
+.outfit-mini-pieces {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.outfit-mini-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.2rem 0.5rem 0.2rem 0.2rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--plinth);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.outfit-mini-chip img {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+  border-radius: 50%;
+  background: #FFFFFF;
+}
+
+.save-outfit-grid {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  gap: 1.25rem;
+}
+
+.outfit-detail-grid {
+  display: grid;
+  grid-template-columns: 360px minmax(0, 1fr);
+  gap: 1.35rem;
+}
+
+.outfit-detail-photo-frame {
+  background: #EFECE6;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  aspect-ratio: 2 / 3;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.outfit-detail-photo-frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.outfit-detail-pieces {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.outfit-detail-piece-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.35rem 0.65rem 0.35rem 0.35rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--plinth);
+  cursor: pointer;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.outfit-detail-piece-btn:hover {
+  border-color: var(--accent);
+}
+
+.outfit-detail-piece-btn img {
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+  border-radius: 4px;
+  background: #FFFFFF;
+}
+
 /* Responsive */
 @media (max-width: 1040px) {
   .wardrobe-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .lookbook-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .stylist-layout, .mannequin-layout { grid-template-columns: 1fr; }
-  .garment-editor-grid { grid-template-columns: 1fr; }
+  .garment-editor-grid, .outfit-detail-grid { grid-template-columns: 1fr; }
 }
 
 @media (max-width: 720px) {
   .wardrobe-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.85rem; }
   .rack-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .layer-sliders { grid-template-columns: 1fr; }
+  .layer-sliders, .tryon-options-row, .save-outfit-grid { grid-template-columns: 1fr; }
   .lookbook-grid, .settings-grid, .ai-modes-grid, .detail-grid, .form-row-2 {
     grid-template-columns: 1fr;
   }

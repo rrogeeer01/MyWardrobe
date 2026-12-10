@@ -17,6 +17,8 @@
   let aiResultUrl = '';
   let stageView = 'mannequin'; // 'mannequin' | 'ai-result'
   let autoTryOnTimer = null;
+  let sessionHistory = []; // { id, url, itemIds, scene, notes, createdAt }
+  let activeHistoryId = null;
   const transparentCache = new Map();
 
   const $ = (id) => document.getElementById(id);
@@ -204,9 +206,60 @@
     }
   }
 
+  function renderSelectedTray() {
+    const tray = $('mannequin-selected-tray');
+    const st = app.getState();
+    const items = placed.map(p => st.items.find(i => i.id === p.itemId)).filter(Boolean);
+    if (items.length === 0) {
+      tray.classList.add('is-hidden');
+      tray.innerHTML = '';
+      return;
+    }
+    tray.classList.remove('is-hidden');
+    tray.innerHTML = items.map(it => `
+      <span class="selected-chip">
+        <img src="${app.escapeHtml(it.imageUrl)}" alt="" />
+        <span>${app.escapeHtml(it.name)}</span>
+        <button type="button" data-unequip-id="${app.escapeHtml(it.id)}" title="Treure peça">×</button>
+      </span>
+    `).join('');
+  }
+
+  function renderResultBar() {
+    const bar = $('mannequin-result-bar');
+    if (!aiResultUrl) {
+      bar.classList.add('is-hidden');
+      return;
+    }
+    bar.classList.remove('is-hidden');
+    $('btn-result-compare').textContent = stageView === 'ai-result'
+      ? '👁️ Veure Maniquí'
+      : '✨ Veure Resultat IA';
+  }
+
+  function renderHistoryStrip() {
+    const wrap = $('mannequin-history-wrap');
+    const strip = $('mannequin-history-strip');
+    if (sessionHistory.length === 0) {
+      wrap.classList.add('is-hidden');
+      strip.innerHTML = '';
+      return;
+    }
+    wrap.classList.remove('is-hidden');
+    strip.innerHTML = sessionHistory.map((h, idx) => {
+      const active = h.id === activeHistoryId ? ' is-active' : '';
+      return `<button type="button" class="history-thumb${active}" data-history-id="${app.escapeHtml(h.id)}" title="Prova ${idx + 1}">
+        <img src="${app.escapeHtml(h.url)}" alt="Prova ${idx + 1}" />
+      </button>`;
+    }).join('');
+  }
+
   function render() {
     if (!app) return;
+    renderSelectedTray();
     renderStage();
+    renderResultBar();
+    renderHistoryStrip();
     renderRack();
     renderTryOnPanel();
   }
@@ -276,13 +329,28 @@
     render();
   }
 
+  function pushSessionHistory(url, itemIds, scene, notes) {
+    const id = MW.uid('hist');
+    sessionHistory.unshift({
+      id,
+      url,
+      itemIds: [...(itemIds || [])],
+      scene: scene || 'studio',
+      notes: notes || '',
+      createdAt: new Date().toISOString()
+    });
+    if (sessionHistory.length > 12) sessionHistory.length = 12;
+    activeHistoryId = id;
+  }
+
   async function handlePastedImageBlob(blob) {
     if (!blob) return;
     const { dataUrl } = await MW.imageStudio.compressImage(blob, 1080);
     aiResultUrl = dataUrl;
     stageView = 'ai-result';
+    pushSessionHistory(dataUrl, placed.map(p => p.itemId), $('tryon-scene-select').value, $('tryon-extra-notes').value.trim());
     render();
-    app.toast('Resultat fotorrealista enganxat! Pots desar-lo al Lookbook.', 'success');
+    app.toast('Resultat fotorrealista enganxat! Pots guardar-lo com a Outfit.', 'success');
   }
 
   function downloadDataUrl(url, filename) {
@@ -295,10 +363,9 @@
   }
 
   async function saveLookFromMannequin() {
-    const st = app.getState();
     const itemIds = placed.map(p => p.itemId);
     if (itemIds.length === 0 && !aiResultUrl) {
-      app.toast('Posa almenys una peça al maniquí abans de desar el look.', 'error');
+      app.toast('Posa almenys una peça al maniquí abans de guardar l\'outfit.', 'error');
       return;
     }
 
@@ -307,38 +374,13 @@
       previewDataUrl = await MW.imageStudio.composeMannequinSnapshot(getBaseMannequinSrc(), placed);
     }
 
-    const lookId = MW.uid('look');
-    let savedPreviewUrl = previewDataUrl;
-    try {
-      if (previewDataUrl && previewDataUrl.startsWith('data:image/')) {
-        savedPreviewUrl = await MW.storage.saveImageAsset(lookId, previewDataUrl, 'tryon');
-      }
-    } catch {
-      // Keep inline dataUrl fallback
-    }
-
-    const names = itemIds
-      .map(id => st.items.find(i => i.id === id))
-      .filter(Boolean)
-      .map(i => i.name);
-
-    st.outfits.unshift({
-      id: lookId,
-      title: names.length > 0 ? names.slice(0, 2).join(' + ') : 'Look al maniquí',
-      vibe: aiResultUrl ? 'Try-On IA' : 'Provador',
-      occasion: 'dia-a-dia',
-      weather: 'suau',
+    app.openSaveOutfitModal({
+      previewUrl: previewDataUrl,
       itemIds,
-      previewUrl: savedPreviewUrl,
-      reasoning: names.length > 0 ? 'Combinació creada al teu maniquí personal: ' + names.join(', ') + '.' : 'Look creat al provador virtual.',
-      stylingTip: '',
-      wearCount: 0,
-      createdAt: new Date().toISOString()
+      isAiResult: !!aiResultUrl,
+      scene: $('tryon-scene-select').value,
+      stylingNotes: $('tryon-extra-notes').value.trim()
     });
-
-    await app.persist();
-    app.renderLookbook();
-    app.toast('Look desat al Lookbook!', 'success');
   }
 
   function bindMannequinEvents() {
@@ -674,29 +716,78 @@
         return;
       }
 
+      const scene = $('tryon-scene-select').value || 'studio';
+      const stylingNotes = $('tryon-extra-notes').value.trim();
+
       const autoBtn = $('btn-tryon-auto');
       const runNowBtn = $('btn-tryon-run-now');
+      const regenBtn = $('btn-result-regen');
       const loadingEl = $('mannequin-loading');
+      const timerEl = $('mannequin-loading-timer');
       autoBtn.disabled = true;
       if (runNowBtn) runNowBtn.disabled = true;
+      if (regenBtn) regenBtn.disabled = true;
       loadingEl.classList.remove('is-hidden');
 
+      let secs = 0;
+      timerEl.textContent = '0s';
+      const timerInterval = setInterval(() => {
+        secs++;
+        timerEl.textContent = secs + 's';
+      }, 1000);
+
       try {
+        const opts = { scene, stylingNotes };
         const resultUrl = provider === 'gemini'
-          ? await MW.aiService.generateTryOnGemini(getBaseMannequinSrc(), items, st.settings)
-          : await MW.aiService.generateTryOnOpenAI(getBaseMannequinSrc(), items, st.settings);
+          ? await MW.aiService.generateTryOnGemini(getBaseMannequinSrc(), items, st.settings, opts)
+          : await MW.aiService.generateTryOnOpenAI(getBaseMannequinSrc(), items, st.settings, opts);
         aiResultUrl = resultUrl;
         stageView = 'ai-result';
+        pushSessionHistory(resultUrl, items.map(i => i.id), scene, stylingNotes);
         render();
-        app.toast('Roba ajustada al teu cos amb IA!', 'success');
+        app.toast('Outfit generat! Prem "💾 Guardar com a Outfit" per desar-lo al Lookbook.', 'success');
       } catch (err) {
         app.toast(err.message || 'Error generant el Try-On.', 'error');
       } finally {
+        clearInterval(timerInterval);
         autoBtn.disabled = false;
         if (runNowBtn) runNowBtn.disabled = false;
+        if (regenBtn) regenBtn.disabled = false;
         loadingEl.classList.add('is-hidden');
       }
     }
+
+    $('mannequin-selected-tray').addEventListener('click', async (e) => {
+      const btn = e.target.closest('[data-unequip-id]');
+      if (!btn) return;
+      await equipItem(btn.dataset.unequipId);
+    });
+
+    $('btn-result-save-outfit').addEventListener('click', saveLookFromMannequin);
+    $('btn-result-compare').addEventListener('click', () => {
+      if (!aiResultUrl) return;
+      stageView = stageView === 'ai-result' ? 'mannequin' : 'ai-result';
+      renderStage();
+      renderResultBar();
+    });
+    $('btn-result-regen').addEventListener('click', async () => {
+      const provider = getActiveDirectProvider();
+      if (provider) await runDirectTryOn(provider);
+    });
+    $('btn-result-download').addEventListener('click', () => {
+      if (aiResultUrl) downloadDataUrl(aiResultUrl, 'mywardrobe-outfit-ia.png');
+    });
+
+    $('mannequin-history-strip').addEventListener('click', (e) => {
+      const thumb = e.target.closest('[data-history-id]');
+      if (!thumb) return;
+      const entry = sessionHistory.find(h => h.id === thumb.dataset.historyId);
+      if (!entry) return;
+      activeHistoryId = entry.id;
+      aiResultUrl = entry.url;
+      stageView = 'ai-result';
+      render();
+    });
 
     $('btn-tryon-auto').addEventListener('click', async () => {
       const provider = getActiveDirectProvider();
