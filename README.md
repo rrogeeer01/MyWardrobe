@@ -44,3 +44,18 @@ Edita `.env` i posa-hi la teva `OPENAI_API_KEY` o `GEMINI_API_KEY`. El servidor 
 ## Publicar a GitHub Pages
 
 Com que el frontend és 100% HTML/CSS/JS estàtic i fa fallback automàtic a `IndexedDB`, pots activar **GitHub Pages** directament des de la branca `main` sense cap pas de compilació.
+
+## Sincronització al núvol entre portàtils i mòbil (Supabase)
+
+Perquè tota la roba, fotos, maniquí i outfits es guardin al núvol i apareguin igual en qualsevol portàtil o mòbil:
+
+1. **Crea un projecte gratuït a [supabase.com](https://supabase.com)**.
+2. Obre el **SQL Editor** del teu projecte a Supabase i executa el contingut complet de `supabase/schema.sql` (crea les taules `user_wardrobes` i `app_health`, les polítiques RLS per usuari i el bucket privat `wardrobe-images`).
+3. Ves a **Project Settings → API** (o *Data API / API Keys*), copia la **Project URL** i la clau pública (**anon / publishable key**), enganxa-les a `js/supabaseConfig.js` i fes `git push` (o introdueix-les directament des de la web clicant **☁ Connectar núvol**).
+
+### Evitar que Supabase es pausi (Keep-Alive automàtic)
+
+El pla gratuït de Supabase pausa el projecte si passen 7 dies seguits sense activitat. Aquest repositori inclou `.github/workflows/keep-supabase-alive.yml`, una tasca gratuïta de **GitHub Actions** que s'executa cada **5 dies** i fa una consulta lleugera a `app_health` perquè el projecte no s'adormi mai.
+
+- Si ja has posat la URL i la clau a `js/supabaseConfig.js`, el workflow les llegeix automàticament.
+- Si prefereixes no posar-les al codi, pots afegir els secrets `SUPABASE_URL` i `SUPABASE_ANON_KEY` a **Settings → Secrets and variables → Actions** del teu repositori de GitHub.

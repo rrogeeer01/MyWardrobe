@@ -141,6 +141,40 @@ button, input, select, textarea {
   border: 1px solid var(--border);
 }
 
+.status-pill-btn {
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.status-pill-btn:hover {
+  border-color: var(--ink);
+  color: var(--ink);
+}
+
+.status-pill.is-cloud {
+  background: var(--sage-soft);
+  color: var(--sage);
+  border-color: color-mix(in srgb, var(--sage) 32%, transparent);
+}
+
+.status-pill.is-syncing {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 32%, transparent);
+}
+
+.account-btn {
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.account-btn.is-signed-in {
+  background: var(--sage-soft);
+  border-color: color-mix(in srgb, var(--sage) 35%, transparent);
+  color: var(--sage);
+}
+
 .main-nav {
   display: flex;
   align-items: center;
@@ -2141,6 +2175,99 @@ select:focus, input[type="text"]:focus, input[type="password"]:focus, textarea:f
   background: #FFFFFF;
 }
 
+/* Cloud Sync & Auth Modal */
+.cloud-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.cloud-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.cloud-advanced-details {
+  margin-top: 0.85rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
+}
+
+.cloud-advanced-details summary {
+  cursor: pointer;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.cloud-advanced-details summary:hover {
+  color: var(--ink);
+}
+
+.cloud-config-form {
+  margin-top: 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.auth-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.auth-mode-tabs {
+  align-self: flex-start;
+}
+
+.auth-feedback {
+  padding: 0.65rem 0.85rem;
+  border-radius: var(--radius-sm);
+  font-size: 0.85rem;
+  font-weight: 600;
+  background: var(--plinth);
+  color: var(--ink);
+  border: 1px solid var(--border);
+}
+
+.auth-feedback.is-error {
+  background: var(--danger-soft);
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 30%, transparent);
+}
+
+.auth-feedback.is-success {
+  background: var(--sage-soft);
+  color: var(--sage);
+  border-color: color-mix(in srgb, var(--sage) 30%, transparent);
+}
+
+.auth-account-card {
+  padding: 1rem;
+  border-radius: var(--radius-md);
+  background: var(--plinth);
+  border: 1px solid var(--border);
+}
+
+.auth-account-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.auth-stats-row {
+  margin-top: 0.55rem;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
 /* Responsive */
 @media (max-width: 1040px) {
   .wardrobe-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -2223,11 +2350,18 @@ select:focus, input[type="text"]:focus, input[type="password"]:focus, textarea:f
     flex: 1 1 140px;
   }
   input[type="text"],
+  input[type="email"],
+  input[type="url"],
   input[type="search"],
   input[type="password"],
   select,
   textarea {
     font-size: 16px;
+  }
+  .account-btn {
+    max-width: 120px;
+    padding: 0.4rem 0.65rem;
+    font-size: 0.78rem;
   }
   .modal-backdrop {
     padding: 0.5rem;

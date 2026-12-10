@@ -293,10 +293,19 @@
   }
 
   async function analyzeWithGemini(dataUrl, settings) {
-    const m = dataUrl.match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
-    if (!m) throw new Error('Cal una imatge en format DataURL per analitzar amb Gemini.');
-    const mimeType = m[1];
-    const base64 = m[2];
+    if (!dataUrl) throw new Error('Cal una imatge per analitzar amb Gemini.');
+    let mimeType;
+    let base64;
+    if (dataUrl.startsWith('data:')) {
+      const m = dataUrl.match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
+      if (!m) throw new Error('Cal una imatge en format DataURL per analitzar amb Gemini.');
+      mimeType = m[1];
+      base64 = m[2];
+    } else {
+      const converted = await urlToInlineBase64(dataUrl);
+      mimeType = converted.mimeType;
+      base64 = converted.data;
+    }
     const prompt = buildGarmentSystemPrompt(false);
 
     const data = await callGeminiAPI({

@@ -1,0 +1,48 @@
+name: Keep Supabase Alive
+
+on:
+  schedule:
+    # S'executa cada 5 dies a les 09:00 UTC per evitar que el pla gratuït de Supabase es pausi
+    - cron: '0 9 */5 * *'
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Ping Supabase app_health
+        env:
+          SECRET_URL: ${{ secrets.SUPABASE_URL }}
+          SECRET_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          set -euo pipefail
+          eval "$(node -e '
+            const fs = require("fs");
+            const vm = require("vm");
+            let url = (process.env.SECRET_URL || "").trim();
+            let key = (process.env.SECRET_KEY || "").trim();
+            if ((!url || !key) && fs.existsSync("js/supabaseConfig.js")) {
+              const ctx = { window: { MW: {} } };
+              vm.runInNewContext(fs.readFileSync("js/supabaseConfig.js", "utf8"), ctx);
+              const cfg = (ctx.window.MW && ctx.window.MW.SUPABASE_CONFIG) || {};
+              if (!url && typeof cfg.url === "string") url = cfg.url.trim();
+              if (!key && typeof cfg.anonKey === "string") key = cfg.anonKey.trim();
+            }
+            console.log("SUPABASE_URL=" + JSON.stringify(url));
+            console.log("SUPABASE_ANON_KEY=" + JSON.stringify(key));
+          ')"
+
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "Supabase encara no configurat; ometent ping."
+            exit 0
+          fi
+
+          BASE_URL="${SUPABASE_URL%/}"
+          curl -fsS "${BASE_URL}/rest/v1/app_health?select=id,status&limit=1" \
+            -H "apikey: ${SUPABASE_ANON_KEY}" \
+            -H "Authorization: Bearer ${SUPABASE_ANON_KEY}"
+          echo ""
+          echo "Supabase keep-alive ping completat correctament."

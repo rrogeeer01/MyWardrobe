@@ -10,6 +10,9 @@
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/styles.css" />
   <script src="js/constants.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js" defer></script>
+  <script src="js/supabaseConfig.js" defer></script>
+  <script src="js/cloudSync.js" defer></script>
   <script src="js/storage.js" defer></script>
   <script src="js/imageStudio.js" defer></script>
   <script src="js/aiService.js" defer></script>
@@ -26,7 +29,7 @@
           <span class="brand-mark" aria-hidden="true">M</span>
           <span class="brand-name">MyWardrobe</span>
         </a>
-        <span id="storage-pill" class="status-pill" title="Estat d'emmagatzematge">Local · data/</span>
+        <button type="button" id="storage-pill" class="status-pill status-pill-btn" title="Estat d'emmagatzematge i sincronització">Local · data/</button>
       </div>
 
       <nav class="main-nav" aria-label="Navegació principal">
@@ -38,6 +41,7 @@
       </nav>
 
       <div class="header-actions">
+        <button type="button" id="btn-account" class="btn btn-outline btn-sm account-btn" title="Sincronització al núvol">☁ Iniciar sessió</button>
         <button type="button" id="btn-theme-toggle" class="icon-btn" aria-label="Canviar tema clar o fosc" title="Canviar tema">
           <span id="theme-icon">☾</span>
         </button>
@@ -534,6 +538,41 @@
           </div>
         </div>
 
+        <div class="card settings-card full-span" id="settings-cloud-card">
+          <div class="cloud-card-head">
+            <div>
+              <h3 class="section-heading">Sincronització al núvol (Supabase)</h3>
+              <p class="muted-text" id="settings-cloud-status">Comprovant estat de sincronització...</p>
+            </div>
+            <div class="cloud-card-actions">
+              <button type="button" id="btn-settings-open-auth" class="btn btn-primary btn-sm">☁ Obrir compte / Iniciar sessió</button>
+              <button type="button" id="btn-settings-sync-now" class="btn btn-outline btn-sm is-hidden">🔄 Sincronitzar ara</button>
+              <button type="button" id="btn-settings-migrate-local" class="btn btn-outline btn-sm is-hidden">⬆ Pujar dades locals al núvol</button>
+            </div>
+          </div>
+
+          <details class="cloud-advanced-details" id="cloud-config-details">
+            <summary>Configuració ràpida de connexió Supabase (URL i Anon Key)</summary>
+            <div class="cloud-config-form">
+              <div class="form-row-2">
+                <div class="form-field">
+                  <label for="input-sb-url">Supabase Project URL</label>
+                  <input type="url" id="input-sb-url" placeholder="https://xxxxxxxxxxxx.supabase.co" autocomplete="off" />
+                </div>
+                <div class="form-field">
+                  <label for="input-sb-key">Supabase Anon / Publishable Key</label>
+                  <input type="password" id="input-sb-key" placeholder="eyJ... o sb_publishable_..." autocomplete="off" />
+                </div>
+              </div>
+              <div class="settings-card-actions">
+                <button type="button" id="btn-save-sb-config" class="btn btn-outline btn-sm">Desar connexió Supabase</button>
+                <button type="button" id="btn-clear-sb-config" class="btn btn-ghost btn-sm is-hidden">Esborrar connexió local</button>
+                <span class="field-hint">Per a tots els dispositius sense introduir-ho cada cop, posa-ho també a <code>js/supabaseConfig.js</code>.</span>
+              </div>
+            </div>
+          </details>
+        </div>
+
         <div class="card settings-card full-span">
           <h3 class="section-heading">Dades i còpies de seguretat</h3>
           <p class="muted-text" id="settings-storage-desc">Carregant informació d'emmagatzematge...</p>
@@ -842,6 +881,92 @@
             <button type="button" id="btn-outfit-detail-load" class="btn btn-primary btn-sm">👤 Carregar al Provador</button>
             <button type="button" id="btn-outfit-detail-download" class="btn btn-outline btn-sm">⬇ Descarregar foto</button>
             <button type="button" id="btn-outfit-detail-delete" class="btn btn-danger btn-sm">Eliminar</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: COMPTE I SINCRONITZACIÓ AL NÚVOL -->
+  <div id="modal-auth" class="modal-backdrop is-hidden" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title">
+    <div class="modal-panel modal-md">
+      <div class="modal-header">
+        <h2 id="auth-modal-title">Sincronització al núvol</h2>
+        <button type="button" class="icon-btn-sm" id="btn-close-auth-modal" aria-label="Tancar modal">✕</button>
+      </div>
+      <div class="modal-body">
+        <!-- Estat 1: Supabase no configurat -->
+        <div id="auth-state-unconfigured" class="auth-section is-hidden">
+          <div class="info-banner">
+            <strong>Connecta el teu projecte Supabase</strong>
+            <p>Per sincronitzar la roba, les fotos i els outfits entre portàtils i mòbil, crea un projecte gratuït a <a href="https://supabase.com" target="_blank" rel="noopener noreferrer">supabase.com</a>, executa <code>supabase/schema.sql</code> al SQL Editor i enganxa aquí (o a <code>js/supabaseConfig.js</code>) la teva Project URL i la clau pública.</p>
+          </div>
+          <form id="auth-config-form" class="garment-form">
+            <div class="form-field">
+              <label for="modal-sb-url">Project URL</label>
+              <input type="url" id="modal-sb-url" required placeholder="https://xxxxxxxxxxxx.supabase.co" autocomplete="off" />
+            </div>
+            <div class="form-field">
+              <label for="modal-sb-key">Anon / Publishable Key</label>
+              <input type="password" id="modal-sb-key" required placeholder="eyJ... o sb_publishable_..." autocomplete="off" />
+            </div>
+            <div class="modal-footer">
+              <div class="modal-footer-right">
+                <button type="submit" class="btn btn-primary btn-sm">Connectar amb Supabase</button>
+              </div>
+            </div>
+          </form>
+        </div>
+
+        <!-- Estat 2: Sessió no iniciada -->
+        <div id="auth-state-logged-out" class="auth-section is-hidden">
+          <p class="muted-text" style="margin-top:0">Inicia sessió o crea un compte amb el teu correu per tenir exactament el mateix armari a tots els teus dispositius.</p>
+          <div class="segmented auth-mode-tabs" id="auth-mode-tabs">
+            <button type="button" class="seg-btn is-active" data-auth-mode="signin">Iniciar sessió</button>
+            <button type="button" class="seg-btn" data-auth-mode="signup">Crear compte</button>
+          </div>
+          <div id="auth-feedback" class="auth-feedback is-hidden" role="status"></div>
+          <form id="auth-form" class="garment-form">
+            <div class="form-field">
+              <label for="auth-email">Correu electrònic</label>
+              <input type="email" id="auth-email" required placeholder="tu@exemple.cat" autocomplete="email" />
+            </div>
+            <div class="form-field">
+              <label for="auth-password">Contrasenya</label>
+              <input type="password" id="auth-password" required minlength="6" placeholder="Mínim 6 caràcters" autocomplete="current-password" />
+            </div>
+            <div class="modal-footer">
+              <div class="modal-footer-right">
+                <button type="submit" id="btn-auth-submit" class="btn btn-primary">Iniciar sessió</button>
+              </div>
+            </div>
+          </form>
+        </div>
+
+        <!-- Estat 3: Sessió iniciada -->
+        <div id="auth-state-logged-in" class="auth-section is-hidden">
+          <div class="auth-account-card">
+            <div class="auth-account-row">
+              <span class="badge badge-sage">☁ Connectat</span>
+              <strong id="auth-user-email">—</strong>
+            </div>
+            <p class="muted-text" id="auth-sync-meta" style="margin:0.35rem 0 0">Sincronitzat</p>
+            <div class="auth-stats-row">
+              <span id="auth-counts-label">0 peces · 0 outfits</span>
+            </div>
+          </div>
+
+          <div id="auth-migrate-banner" class="info-banner is-hidden" style="margin-top:0.85rem">
+            <strong id="auth-migrate-title">Tens dades locals en aquest dispositiu</strong>
+            <p id="auth-migrate-desc">Pots pujar-les ara mateix al teu compte del núvol perquè es vegin a tot arreu.</p>
+            <button type="button" id="btn-auth-migrate" class="btn btn-primary btn-sm" style="margin-top:0.5rem">⬆ Pujar dades locals al núvol</button>
+          </div>
+
+          <div class="modal-footer" style="margin-top:1rem">
+            <button type="button" id="btn-auth-signout" class="btn btn-danger btn-sm">Tancar sessió</button>
+            <div class="modal-footer-right">
+              <button type="button" id="btn-auth-sync-now" class="btn btn-outline btn-sm">🔄 Sincronitzar ara</button>
+            </div>
           </div>
         </div>
       </div>

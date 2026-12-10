@@ -36,8 +36,12 @@
     },
     detailItemId: null,
     saveOutfitDraft: null,
-    detailOutfitId: null
+    detailOutfitId: null,
+    authMode: 'signin',
+    pendingLocalMigration: null
   };
+
+  let lastVisibilityPullAt = 0;
 
   const $ = (id) => document.getElementById(id);
 
@@ -87,12 +91,21 @@
   }
 
   async function persistWardrobe() {
-    await MW.storage.saveWardrobe({
-      items: state.items,
-      outfits: state.outfits,
-      mannequin: state.mannequin
-    });
-    renderStats();
+    const isCloud = MW.storage.getBackendMode() === 'supabase';
+    if (isCloud) updateCloudUI('Desant al núvol...');
+    try {
+      await MW.storage.saveWardrobe({
+        items: state.items,
+        outfits: state.outfits,
+        mannequin: state.mannequin
+      });
+      renderStats();
+    } catch (err) {
+      toast((err && err.message) || 'Error desant les dades.', 'error');
+      throw err;
+    } finally {
+      updateCloudUI();
+    }
   }
 
   function renderStats() {
@@ -1070,9 +1083,250 @@
     $('env-gemini-hint').textContent = info.hasEnvGemini ? '✓ Clau detectada al fitxer .env del servidor local.' : 'També la pots definir a .env com a GEMINI_API_KEY.';
 
     const mode = MW.storage.getBackendMode();
-    $('settings-storage-desc').textContent = mode === 'local-files'
-      ? 'Emmagatzematge actiu: Fitxers locals al teu ordinador (data/wardrobe.json i data/images/).'
-      : 'Emmagatzematge actiu: Navegador (IndexedDB). Per desar les fotos en carpetes locals, obre la web amb obrir-mywardrobe.bat.';
+    if (mode === 'supabase') {
+      $('settings-storage-desc').textContent = 'Emmagatzematge actiu: Núvol privat (Supabase). La roba i les fotos es sincronitzen automàticament entre dispositius.';
+    } else if (mode === 'local-files') {
+      $('settings-storage-desc').textContent = 'Emmagatzematge actiu: Fitxers locals al teu ordinador (data/wardrobe.json i data/images/).';
+    } else {
+      $('settings-storage-desc').textContent = 'Emmagatzematge actiu: Navegador (IndexedDB). Inicia sessió al núvol a dalt o obre la web amb obrir-mywardrobe.bat.';
+    }
+    updateCloudUI();
+  }
+
+  function formatSyncTimestamp(iso) {
+    if (!iso) return 'Sincronitzat ara mateix';
+    try {
+      const d = new Date(iso);
+      return 'Última sincronització: ' + d.toLocaleTimeString('ca-ES', { hour: '2-digit', minute: '2-digit' });
+    } catch {
+      return 'Sincronitzat';
+    }
+  }
+
+  function setAuthFeedback(msg, type = 'info') {
+    const el = $('auth-feedback');
+    if (!el) return;
+    if (!msg) {
+      el.textContent = '';
+      el.className = 'auth-feedback is-hidden';
+      return;
+    }
+    el.textContent = msg;
+    el.className = 'auth-feedback' + (type === 'error' ? ' is-error' : type === 'success' ? ' is-success' : '');
+  }
+
+  function hasLocalWardrobeData(localData) {
+    if (!localData || typeof localData !== 'object') return false;
+    return (
+      (Array.isArray(localData.items) && localData.items.length > 0) ||
+      (Array.isArray(localData.outfits) && localData.outfits.length > 0) ||
+      !!(localData.mannequin && localData.mannequin.imageUrl)
+    );
+  }
+
+  async function refreshLocalMigrationHint() {
+    if (!(MW.cloud && MW.cloud.isActive())) {
+      state.pendingLocalMigration = null;
+      return;
+    }
+    try {
+      const localData = await MW.storage.loadLocalWardrobe();
+      if (hasLocalWardrobeData(localData)) {
+        state.pendingLocalMigration = {
+          itemsCount: (localData.items || []).length,
+          outfitsCount: (localData.outfits || []).length,
+          hasMannequin: !!(localData.mannequin && localData.mannequin.imageUrl)
+        };
+      } else {
+        state.pendingLocalMigration = null;
+      }
+    } catch {
+      state.pendingLocalMigration = null;
+    }
+  }
+
+  function updateCloudUI(syncingText = '') {
+    const mode = MW.storage.getBackendMode();
+    const pill = $('storage-pill');
+    if (pill) {
+      pill.classList.remove('is-cloud', 'is-syncing');
+      if (syncingText) {
+        pill.textContent = syncingText;
+        pill.classList.add('is-syncing');
+      } else if (mode === 'supabase') {
+        pill.textContent = 'Núvol · Supabase';
+        pill.classList.add('is-cloud');
+      } else if (mode === 'local-files') {
+        pill.textContent = 'Local · data/';
+      } else {
+        pill.textContent = 'Navegador · IndexedDB';
+      }
+    }
+
+    const cloud = MW.cloud;
+    const cfg = cloud ? cloud.getConfig() : { configured: false, url: '', anonKey: '', source: 'none' };
+    const user = cloud ? cloud.getUser() : null;
+    const active = !!(cloud && cloud.isActive());
+
+    const accBtn = $('btn-account');
+    if (accBtn) {
+      accBtn.classList.toggle('is-signed-in', active);
+      if (active && user && user.email) {
+        const shortName = user.email.split('@')[0];
+        accBtn.textContent = '☁ ' + shortName;
+        accBtn.title = 'Connectat com a ' + user.email;
+      } else if (cfg.configured) {
+        accBtn.textContent = '☁ Iniciar sessió';
+        accBtn.title = 'Inicia sessió per sincronitzar entre dispositius';
+      } else {
+        accBtn.textContent = '☁ Connectar núvol';
+        accBtn.title = 'Configura Supabase per sincronitzar entre dispositius';
+      }
+    }
+
+    const cloudStatus = $('settings-cloud-status');
+    if (cloudStatus) {
+      if (active && user) {
+        cloudStatus.textContent = `Connectat com a ${user.email}. ${formatSyncTimestamp(cloud.getLastSyncedAt())}.`;
+      } else if (cfg.configured) {
+        cloudStatus.textContent = 'Supabase connectat. Inicia sessió amb el teu correu per sincronitzar el mateix armari a tots els portàtils i al mòbil.';
+      } else {
+        cloudStatus.textContent = 'Encara no has connectat cap projecte Supabase. Configura la Project URL i la clau pública per activar la sincronització al núvol.';
+      }
+    }
+
+    const btnOpenAuth = $('btn-settings-open-auth');
+    if (btnOpenAuth) {
+      btnOpenAuth.textContent = active ? '☁ Gestionar compte' : (cfg.configured ? '☁ Iniciar sessió / Crear compte' : '☁ Configurar Supabase');
+    }
+    const btnSyncSettings = $('btn-settings-sync-now');
+    if (btnSyncSettings) btnSyncSettings.classList.toggle('is-hidden', !active);
+
+    const btnMigrateSettings = $('btn-settings-migrate-local');
+    if (btnMigrateSettings) {
+      btnMigrateSettings.classList.toggle('is-hidden', !(active && state.pendingLocalMigration));
+    }
+
+    const urlInput = $('input-sb-url');
+    const keyInput = $('input-sb-key');
+    const clearCfgBtn = $('btn-clear-sb-config');
+    if (urlInput && cfg.url && !urlInput.value) urlInput.value = cfg.url;
+    if (keyInput && cfg.anonKey && !keyInput.value) keyInput.value = cfg.anonKey;
+    if (clearCfgBtn) clearCfgBtn.classList.toggle('is-hidden', cfg.source !== 'localStorage');
+
+    const unconfEl = $('auth-state-unconfigured');
+    const outEl = $('auth-state-logged-out');
+    const inEl = $('auth-state-logged-in');
+    if (unconfEl && outEl && inEl) {
+      unconfEl.classList.toggle('is-hidden', cfg.configured);
+      outEl.classList.toggle('is-hidden', !cfg.configured || active);
+      inEl.classList.toggle('is-hidden', !cfg.configured || !active);
+
+      if (active && user) {
+        $('auth-user-email').textContent = user.email || '';
+        $('auth-sync-meta').textContent = formatSyncTimestamp(cloud.getLastSyncedAt());
+        $('auth-counts-label').textContent = `${state.items.length} peces · ${state.outfits.length} outfits`;
+
+        const migBanner = $('auth-migrate-banner');
+        if (migBanner) {
+          if (state.pendingLocalMigration) {
+            migBanner.classList.remove('is-hidden');
+            $('auth-migrate-desc').textContent = `Aquest dispositiu té ${state.pendingLocalMigration.itemsCount} peces i ${state.pendingLocalMigration.outfitsCount} outfits guardats en local. Pots pujar-los al núvol perquè es vegin a tot arreu.`;
+          } else {
+            migBanner.classList.add('is-hidden');
+          }
+        }
+      }
+    }
+  }
+
+  function openAuthModal() {
+    setAuthFeedback('');
+    const cfg = MW.cloud ? MW.cloud.getConfig() : { url: '', anonKey: '' };
+    if ($('modal-sb-url') && cfg.url) $('modal-sb-url').value = cfg.url;
+    if ($('modal-sb-key') && cfg.anonKey) $('modal-sb-key').value = cfg.anonKey;
+    updateCloudUI();
+    $('modal-auth').classList.remove('is-hidden');
+  }
+
+  function closeAuthModal() {
+    $('modal-auth').classList.add('is-hidden');
+  }
+
+  async function reloadWardrobeFromActiveBackend() {
+    updateCloudUI(MW.storage.getBackendMode() === 'supabase' ? 'Sincronitzant...' : '');
+    try {
+      const loaded = await MW.storage.loadWardrobe();
+      state.items = loaded.items || [];
+      state.outfits = loaded.outfits || [];
+      state.mannequin = loaded.mannequin || { imageUrl: '', fits: {} };
+      renderWardrobe();
+      renderLookbook();
+      renderStylistControls();
+      renderStats();
+      if (MW.mannequin) MW.mannequin.render();
+      return loaded;
+    } finally {
+      updateCloudUI();
+    }
+  }
+
+  async function migrateLocalToCloud() {
+    if (!(MW.cloud && MW.cloud.isActive())) {
+      toast('Primer inicia sessió al núvol.', 'error');
+      return;
+    }
+    const localData = await MW.storage.loadLocalWardrobe();
+    if (!hasLocalWardrobeData(localData)) {
+      state.pendingLocalMigration = null;
+      updateCloudUI();
+      toast('No hi ha dades locals pendents de pujar.');
+      return;
+    }
+
+    if (state.items.length > 0 || state.outfits.length > 0) {
+      const ok = window.confirm('Ja tens dades al núvol. Vols combinar-hi les peces i outfits locals sense esborrar els existents?');
+      if (!ok) return;
+    }
+
+    updateCloudUI('Pujant dades locals...');
+    try {
+      const existingItemIds = new Set(state.items.map(i => i.id));
+      for (const item of (localData.items || [])) {
+        if (!existingItemIds.has(item.id)) {
+          state.items.push(item);
+          existingItemIds.add(item.id);
+        }
+      }
+
+      const existingOutfitIds = new Set(state.outfits.map(o => o.id));
+      for (const outfit of (localData.outfits || [])) {
+        if (!existingOutfitIds.has(outfit.id)) {
+          state.outfits.push(outfit);
+          existingOutfitIds.add(outfit.id);
+        }
+      }
+
+      if (localData.mannequin && localData.mannequin.imageUrl && (!state.mannequin || !state.mannequin.imageUrl)) {
+        state.mannequin = {
+          imageUrl: localData.mannequin.imageUrl,
+          fits: { ...(localData.mannequin.fits || {}), ...((state.mannequin && state.mannequin.fits) || {}) }
+        };
+      }
+
+      await persistWardrobe();
+      await MW.storage.clearLocalWardrobe();
+      state.pendingLocalMigration = null;
+      renderWardrobe();
+      renderLookbook();
+      renderStylistControls();
+      if (MW.mannequin) MW.mannequin.render();
+      updateCloudUI();
+      toast('Dades locals pujades al núvol correctament!', 'success');
+    } catch (err) {
+      updateCloudUI();
+      toast((err && err.message) || 'Error pujant les dades locals.', 'error');
+    }
   }
 
   // ---- EVENT WIRING ----
@@ -1764,11 +2018,141 @@
       closeDetailModal();
       closeSaveOutfitModal();
       closeOutfitDetailModal();
+      closeAuthModal();
     });
-    ['modal-garment', 'modal-detail', 'modal-save-outfit', 'modal-outfit-detail'].forEach(mid => {
+    ['modal-garment', 'modal-detail', 'modal-save-outfit', 'modal-outfit-detail', 'modal-auth'].forEach(mid => {
       $(mid).addEventListener('click', (e) => {
         if (e.target === $(mid)) $(mid).classList.add('is-hidden');
       });
+    });
+
+    // Cloud Sync & Auth Modal
+    $('storage-pill').addEventListener('click', openAuthModal);
+    $('btn-account').addEventListener('click', openAuthModal);
+    $('btn-close-auth-modal').addEventListener('click', closeAuthModal);
+    $('btn-settings-open-auth').addEventListener('click', openAuthModal);
+
+    $('auth-mode-tabs').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-auth-mode]');
+      if (!btn) return;
+      state.authMode = btn.dataset.authMode === 'signup' ? 'signup' : 'signin';
+      document.querySelectorAll('#auth-mode-tabs .seg-btn').forEach(b => {
+        b.classList.toggle('is-active', b === btn);
+      });
+      $('btn-auth-submit').textContent = state.authMode === 'signup' ? 'Crear compte' : 'Iniciar sessió';
+      $('auth-password').setAttribute('autocomplete', state.authMode === 'signup' ? 'new-password' : 'current-password');
+      setAuthFeedback('');
+    });
+
+    $('auth-config-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        MW.cloud.saveCustomConfig({
+          url: $('modal-sb-url').value,
+          anonKey: $('modal-sb-key').value
+        });
+        await MW.cloud.init(handleAuthStateChange);
+        updateCloudUI();
+        renderSettings();
+        toast('Supabase connectat! Ara inicia sessió o crea un compte.', 'success');
+      } catch (err) {
+        toast((err && err.message) || 'Error guardant la configuració de Supabase.', 'error');
+      }
+    });
+
+    $('btn-save-sb-config').addEventListener('click', async () => {
+      try {
+        MW.cloud.saveCustomConfig({
+          url: $('input-sb-url').value,
+          anonKey: $('input-sb-key').value
+        });
+        await MW.cloud.init(handleAuthStateChange);
+        updateCloudUI();
+        renderSettings();
+        toast('Connexió Supabase desada! Ja pots iniciar sessió.', 'success');
+      } catch (err) {
+        toast((err && err.message) || 'Error guardant la configuració de Supabase.', 'error');
+      }
+    });
+
+    $('btn-clear-sb-config').addEventListener('click', async () => {
+      MW.cloud.clearCustomConfig();
+      $('input-sb-url').value = '';
+      $('input-sb-key').value = '';
+      await reloadWardrobeFromActiveBackend();
+      renderSettings();
+      toast('Connexió local de Supabase esborrada.');
+    });
+
+    $('auth-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      setAuthFeedback('');
+      const email = $('auth-email').value.trim();
+      const password = $('auth-password').value;
+      const submitBtn = $('btn-auth-submit');
+      submitBtn.disabled = true;
+      submitBtn.textContent = state.authMode === 'signup' ? 'Creant compte...' : 'Entrant...';
+
+      try {
+        if (state.authMode === 'signup') {
+          const res = await MW.cloud.signUp(email, password);
+          if (res.needsEmailConfirm) {
+            setAuthFeedback('Compte creat! Revisa el teu correu electrònic per confirmar-lo i després inicia sessió.', 'success');
+          } else {
+            toast('Compte creat i sessió iniciada!', 'success');
+            await handleAuthStateChange(res.user, 'SIGNED_IN');
+            closeAuthModal();
+          }
+        } else {
+          const res = await MW.cloud.signIn(email, password);
+          toast('Sessió iniciada al núvol!', 'success');
+          await handleAuthStateChange(res.user, 'SIGNED_IN');
+          if (!state.pendingLocalMigration) {
+            closeAuthModal();
+          }
+        }
+      } catch (err) {
+        setAuthFeedback((err && err.message) || 'Error d\'autenticació.', 'error');
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = state.authMode === 'signup' ? 'Crear compte' : 'Iniciar sessió';
+      }
+    });
+
+    $('btn-auth-signout').addEventListener('click', async () => {
+      try {
+        await MW.cloud.signOut();
+        state.pendingLocalMigration = null;
+        await reloadWardrobeFromActiveBackend();
+        renderSettings();
+        closeAuthModal();
+        toast('Sessió tancada.');
+      } catch (err) {
+        toast((err && err.message) || 'Error tancant sessió.', 'error');
+      }
+    });
+
+    const handleManualSync = async () => {
+      try {
+        await reloadWardrobeFromActiveBackend();
+        toast('Armari sincronitzat amb el núvol!', 'success');
+      } catch (err) {
+        toast((err && err.message) || 'Error sincronitzant amb el núvol.', 'error');
+      }
+    };
+    $('btn-auth-sync-now').addEventListener('click', handleManualSync);
+    $('btn-settings-sync-now').addEventListener('click', handleManualSync);
+    $('btn-auth-migrate').addEventListener('click', migrateLocalToCloud);
+    $('btn-settings-migrate-local').addEventListener('click', migrateLocalToCloud);
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible') return;
+      if (!(MW.cloud && MW.cloud.isActive())) return;
+      if (!$('modal-garment').classList.contains('is-hidden')) return;
+      if (!$('modal-save-outfit').classList.contains('is-hidden')) return;
+      if (Date.now() - lastVisibilityPullAt < 15000) return;
+      lastVisibilityPullAt = Date.now();
+      reloadWardrobeFromActiveBackend().catch(() => {});
     });
 
     // Settings
@@ -1892,17 +2276,49 @@
     });
   }
 
+  async function handleAuthStateChange(user) {
+    try {
+      await reloadWardrobeFromActiveBackend();
+      if (user) {
+        await refreshLocalMigrationHint();
+        if (state.pendingLocalMigration && state.items.length === 0 && state.outfits.length === 0) {
+          toast(`Tens ${state.pendingLocalMigration.itemsCount} peces locals llestes per pujar al núvol des de Compte.`, 'info');
+        }
+      } else {
+        state.pendingLocalMigration = null;
+      }
+      renderSettings();
+    } catch (err) {
+      updateCloudUI();
+      toast((err && err.message) || 'Error carregant les dades del núvol.', 'error');
+    }
+  }
+
   async function init() {
     applyTheme(state.settings.theme);
-    const { mode } = await MW.storage.detectBackend();
-    $('storage-pill').textContent = mode === 'local-files' ? 'Local · data/' : 'Navegador · IndexedDB';
+    await MW.storage.detectBackend();
+    if (MW.cloud) {
+      await MW.cloud.init(handleAuthStateChange);
+    }
 
-    const loaded = await MW.storage.loadWardrobe();
+    let loaded;
+    try {
+      loaded = await MW.storage.loadWardrobe();
+    } catch (err) {
+      toast((err && err.message) || 'Error carregant del núvol; usant dades locals.', 'error');
+      loaded = await MW.storage.loadLocalWardrobe();
+    }
+
     state.items = loaded.items;
     state.outfits = loaded.outfits;
     state.mannequin = loaded.mannequin || { imageUrl: '', fits: {} };
 
+    if (MW.cloud && MW.cloud.isActive()) {
+      await refreshLocalMigrationHint();
+    }
+
     bindEvents();
+    updateCloudUI();
     renderWardrobe();
     renderStylistControls();
     if (MW.mannequin) {

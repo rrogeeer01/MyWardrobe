@@ -15,7 +15,7 @@
     theme: 'light'
   };
 
-  let backendMode = 'indexeddb'; // 'local-files' | 'indexeddb'
+  let baseLocalMode = 'indexeddb'; // 'local-files' | 'indexeddb'
   let serverInfo = { ok: false, hasEnvOpenAI: false, hasEnvGemini: false };
 
   function openDb() {
@@ -74,24 +74,31 @@
 
   async function detectBackend() {
     if (window.location.protocol !== 'http:' && window.location.protocol !== 'https:') {
-      backendMode = 'indexeddb';
-      return { mode: backendMode, serverInfo };
+      baseLocalMode = 'indexeddb';
+      return { mode: getBackendMode(), serverInfo };
     }
     try {
       const res = await fetch('/api/health', { cache: 'no-store' });
       if (res.ok) {
         const data = await res.json();
         if (data && data.ok) {
-          backendMode = 'local-files';
+          baseLocalMode = 'local-files';
           serverInfo = data;
-          return { mode: backendMode, serverInfo };
+          return { mode: getBackendMode(), serverInfo };
         }
       }
     } catch {
       // Static server (e.g. GitHub Pages)
     }
-    backendMode = 'indexeddb';
-    return { mode: backendMode, serverInfo };
+    baseLocalMode = 'indexeddb';
+    return { mode: getBackendMode(), serverInfo };
+  }
+
+  function getBackendMode() {
+    if (MW.cloud && MW.cloud.isActive()) {
+      return 'supabase';
+    }
+    return baseLocalMode;
   }
 
   function normalizeMannequin(raw) {
@@ -104,17 +111,21 @@
     return { imageUrl: '', fits: {} };
   }
 
-  async function loadWardrobe() {
-    if (backendMode === 'local-files') {
-      const res = await fetch('/api/wardrobe', { cache: 'no-store' });
-      if (res.ok) {
-        const data = await res.json();
-        return {
-          items: Array.isArray(data.items) ? data.items : [],
-          outfits: Array.isArray(data.outfits) ? data.outfits : [],
-          mannequin: normalizeMannequin(data.mannequin),
-          version: data.version || 1
-        };
+  async function loadLocalWardrobe() {
+    if (baseLocalMode === 'local-files') {
+      try {
+        const res = await fetch('/api/wardrobe', { cache: 'no-store' });
+        if (res.ok) {
+          const data = await res.json();
+          return {
+            items: Array.isArray(data.items) ? data.items : [],
+            outfits: Array.isArray(data.outfits) ? data.outfits : [],
+            mannequin: normalizeMannequin(data.mannequin),
+            version: data.version || 1
+          };
+        }
+      } catch {
+        // Fallback below
       }
     }
     try {
@@ -133,9 +144,46 @@
     return { items: [], outfits: [], mannequin: { imageUrl: '', fits: {} }, version: 1 };
   }
 
+  async function clearLocalWardrobe() {
+    const empty = {
+      version: 1,
+      updatedAt: new Date().toISOString(),
+      items: [],
+      outfits: [],
+      mannequin: { imageUrl: '', fits: {} }
+    };
+    if (baseLocalMode === 'local-files') {
+      await fetch('/api/wardrobe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(empty)
+      });
+      return;
+    }
+    await idbSet('wardrobe', empty);
+  }
+
+  async function loadWardrobe() {
+    if (getBackendMode() === 'supabase') {
+      const cloudData = await MW.cloud.loadWardrobe();
+      return {
+        exists: !!cloudData.exists,
+        items: Array.isArray(cloudData.items) ? cloudData.items : [],
+        outfits: Array.isArray(cloudData.outfits) ? cloudData.outfits : [],
+        mannequin: normalizeMannequin(cloudData.mannequin),
+        version: cloudData.version || 1
+      };
+    }
+    return loadLocalWardrobe();
+  }
+
   async function saveImageAsset(itemId, dataUrl, suffix) {
     if (!dataUrl || !dataUrl.startsWith('data:image/')) return dataUrl;
-    if (backendMode !== 'local-files') return dataUrl;
+    const mode = getBackendMode();
+    if (mode === 'supabase') {
+      return MW.cloud.uploadDataUrl(itemId, dataUrl, suffix);
+    }
+    if (mode !== 'local-files') return dataUrl;
     const safeId = (itemId + (suffix ? '_' + suffix : '')).replace(/[^a-zA-Z0-9_-]/g, '');
     const res = await fetch('/api/images', {
       method: 'POST',
@@ -148,7 +196,12 @@
   }
 
   async function deleteImageAsset(imageUrl) {
-    if (backendMode !== 'local-files') return;
+    const mode = getBackendMode();
+    if (mode === 'supabase') {
+      await MW.cloud.deleteAsset(imageUrl);
+      return;
+    }
+    if (mode !== 'local-files') return;
     if (!imageUrl || !imageUrl.startsWith('/data/images/')) return;
     const fileName = imageUrl.slice('/data/images/'.length);
     try {
@@ -159,6 +212,10 @@
   }
 
   async function saveWardrobe(state) {
+    if (getBackendMode() === 'supabase') {
+      await MW.cloud.saveWardrobe(state);
+      return;
+    }
     const payload = {
       version: 1,
       updatedAt: new Date().toISOString(),
@@ -166,7 +223,7 @@
       outfits: state.outfits || [],
       mannequin: normalizeMannequin(state.mannequin)
     };
-    if (backendMode === 'local-files') {
+    if (baseLocalMode === 'local-files') {
       const res = await fetch('/api/wardrobe', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -257,11 +314,14 @@
 
   MW.storage = {
     detectBackend,
-    getBackendMode: () => backendMode,
+    getBackendMode,
+    getBaseLocalMode: () => baseLocalMode,
     getServerInfo: () => serverInfo,
     loadSettings,
     saveSettings,
     loadWardrobe,
+    loadLocalWardrobe,
+    clearLocalWardrobe,
     saveWardrobe,
     saveImageAsset,
     deleteImageAsset,
